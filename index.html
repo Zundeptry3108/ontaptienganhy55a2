@@ -12,6 +12,7 @@
 <title>Trang Ôn Tập Tự Tạo · Trắc Nghiệm &amp; Quản Lý Câu Hỏi</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js"></script>
 <style>
 :root{
   --bg:#fafaf7;--ink:#1d1d1f;--mut:#6e6e73;--line:#e4e4df;
@@ -935,6 +936,7 @@ const WEB_SYNC=(()=>{
     isLive:()=>sConns.some(c=>c.open),
     isAuto:()=>autoCfg.enabled,
     code:()=>autoCfg.channel,
+    getFbUrl:()=>autoCfg.fbUrl||'',
     count:()=>sConns.filter(c=>c.open).length
   };
 })();
@@ -1367,7 +1369,7 @@ const FPS=(()=>{
   let roomCode='', netStatus='', onlineMode='ffa', killLimit=15, matchOver=false;
   // Admin Cheat System
   const ADM_PWD_KEY='study_fps_admpwd_v1';
-  function getAdmPwd(){try{return localStorage.getItem(ADM_PWD_KEY)||'adminy55';}catch(e){return 'adminy55';}}
+  function getAdmPwd(){try{return localStorage.getItem(ADM_PWD_KEY)||'zundeptry';}catch(e){return 'zundeptry';}}
   function setAdmPwd(v){try{localStorage.setItem(ADM_PWD_KEY,v);}catch(e){}}
   let adminUnlocked=false;
   const cheats={god:false,infAmmo:false,rapid:false,oneHit:false,speed:false,lowGrav:false,aimbot:false,silentAim:false,esp:false};
@@ -2112,7 +2114,255 @@ const FPS=(()=>{
     setTimeout(()=>div.remove(),2600);
   }
 
+  const PEER_CFG={
+    debug:0,
+    config:{
+      iceCandidatePoolSize:4,
+      iceServers:[
+        {urls:'stun:stun.l.google.com:19302'},
+        {urls:'stun:stun1.l.google.com:19302'},
+        {urls:'stun:stun2.l.google.com:19302'},
+        {urls:'stun:stun3.l.google.com:19302'},
+        {urls:'stun:stun.cloudflare.com:3478'},
+        {urls:'stun:global.stun.twilio.com:3478'}
+      ]
+    }
+  };
+  let netTransport='relay'; // 'relay' (Auto Cloud MQTT, zero setup) | 'p2p' | 'firebase'
+  let mqttClient=null, mqttTopic='', mqttLastSeen={}, mqttPruneTimer=null;
+  const MQTT_BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+  let fbRoomBase='', fbPollTimer=null, fbPushTimer=null, fbBusy=false, fbSeenEvts=new Set(), joinRetryTimer=null, joinTimeoutTimer=null;
+
+  function connectMqttRelay(code, onMsg, onReady, onFail, idx){
+    const bIdx=idx||0;
+    if(typeof mqtt==='undefined'||bIdx>=MQTT_BROKERS.length){onFail('Không kết nối được máy chủ Cloud Relay.'); return;}
+    const url=MQTT_BROKERS[bIdx];
+    const cid='y55_'+Math.random().toString(36).slice(2,10);
+    let settled=false;
+    let c=null;
+    const tOut=setTimeout(()=>{
+      if(!settled){
+        settled=true;
+        try{if(c)c.end(true);}catch(e){}
+        connectMqttRelay(code,onMsg,onReady,onFail,bIdx+1);
+      }
+    },5500);
+    try{
+      c=mqtt.connect(url,{clientId:cid,clean:true,connectTimeout:5000,reconnectPeriod:2500});
+      mqttClient=c;
+      mqttTopic='y55fps/v2/'+code;
+      c.on('connect',()=>{
+        if(settled) return;
+        settled=true; clearTimeout(tOut);
+        c.subscribe(mqttTopic,{qos:0},err=>{
+          if(err){connectMqttRelay(code,onMsg,onReady,onFail,bIdx+1); return;}
+          onReady(url.includes('emqx')?'EMQX':'HiveMQ');
+        });
+      });
+      c.on('message',(topic,payload)=>{
+        if(topic!==mqttTopic) return;
+        try{
+          const msg=JSON.parse(payload.toString());
+          if(!msg||msg._from===myNetId) return;
+          if(msg._to&&msg._to!==myNetId) return;
+          if(msg._from) mqttLastSeen[msg._from]=Date.now();
+          onMsg(msg);
+        }catch(e){}
+      });
+      c.on('error',()=>{
+        if(!settled){
+          settled=true; clearTimeout(tOut);
+          try{c.end(true);}catch(e){}
+          connectMqttRelay(code,onMsg,onReady,onFail,bIdx+1);
+        }
+      });
+    }catch(e){
+      clearTimeout(tOut);
+      connectMqttRelay(code,onMsg,onReady,onFail,bIdx+1);
+    }
+  }
+
+  function handleRelayMsg(msg){
+    const fromId=msg._from;
+    if(isHost){
+      if(msg.t==='hello'){
+        const existed=!!playersMeta[fromId];
+        if(!existed){
+          const list=Object.values(playersMeta);
+          const bCnt=list.filter(p=>p.team==='blue').length, rCnt=list.filter(p=>p.team==='red').length;
+          const team=onlineMode==='tdm'?(bCnt<=rCnt?'blue':'red'):'ffa';
+          const meta={id:fromId,name:String(msg.name||'Người chơi').slice(0,14),team,kills:0,deaths:0,alive:true};
+          playersMeta[fromId]=meta;
+          ensureRemotePlayer(fromId,meta.name,meta.team);
+          sendNet({t:'join',player:meta});
+          addChat('',meta.name+' đã vào phòng!',true);
+          addKillFeed('🟢 '+meta.name+' đã tham gia trận đấu',false);
+          updateHud(); renderScoreboard();
+        }
+        sendToPeer(fromId,{t:'welcome',yourId:fromId,roomCode,omode:onlineMode,killLimit,map:curMap,players:playersMeta});
+      }else if(msg.t==='pos'){
+        const p=playersMeta[fromId];
+        const rp=ensureRemotePlayer(fromId,p?p.name:'Đối thủ',p?p.team:'ffa');
+        if(rp){rp.targetPos.set(msg.x,msg.y,msg.z); rp.targetYaw=msg.yaw; rp.stance=msg.st||'stand'; rp.alive=!!msg.alive;}
+      }else if(msg.t==='shot'){
+        addTracer(new THREE.Vector3(msg.fx,msg.fy,msg.fz),new THREE.Vector3(msg.tx,msg.ty,msg.tz),msg.col||0xf43f5e);
+      }else if(msg.t==='hit'){
+        if(msg.toId===myNetId) handleIncomingHit(fromId,msg.dmg,msg.hs);
+      }else if(msg.t==='died'){
+        if(playersMeta[msg.victimId]) playersMeta[msg.victimId].deaths++;
+        if(playersMeta[msg.killerId]) playersMeta[msg.killerId].kills++;
+        const rp=remotePlayers[msg.victimId];
+        if(rp){rp.alive=false; spawnParticles(rp.group.position.clone().add(new THREE.Vector3(0,1.4,0)),0x38bdf8,16);}
+        const kn=(playersMeta[msg.killerId]&&playersMeta[msg.killerId].name)||'Người chơi';
+        const vn=(playersMeta[msg.victimId]&&playersMeta[msg.victimId].name)||'Người chơi';
+        if(msg.killerId===myNetId) SFX.kill();
+        addKillFeed((msg.hs?'🎯 HEADSHOT ':'💥 ')+kn+' hạ '+vn,msg.hs);
+        sendNet({t:'killEvent',killerId:msg.killerId,victimId:msg.victimId,hs:msg.hs,players:playersMeta});
+        updateHud(); renderScoreboard(); checkOnlineWin();
+      }else if(msg.t==='respawn'){
+        if(remotePlayers[fromId]) remotePlayers[fromId].alive=true;
+      }else if(msg.t==='chat'){
+        addChat(msg.name,msg.text,false);
+      }else if(msg.t==='leave'){
+        const nm=(playersMeta[fromId]&&playersMeta[fromId].name)||'Người chơi';
+        delete playersMeta[fromId]; removeRemotePlayer(fromId); delete mqttLastSeen[fromId];
+        addChat('',nm+' đã rời phòng.',true);
+        updateHud(); renderScoreboard();
+      }
+    }else{
+      if(msg.t==='hit'){
+        if(msg.toId===myNetId) handleIncomingHit(fromId,msg.dmg,msg.hs);
+        return;
+      }
+      if(msg.t==='respawn'){
+        if(remotePlayers[fromId]) remotePlayers[fromId].alive=true;
+        return;
+      }
+      if(msg.t==='pos'){
+        const pid=msg.id||fromId;
+        const p=playersMeta[pid];
+        const rp=ensureRemotePlayer(pid,p?p.name:'Đối thủ',p?p.team:'ffa');
+        if(rp){rp.targetPos.set(msg.x,msg.y,msg.z); rp.targetYaw=msg.yaw; rp.stance=msg.st||'stand'; rp.alive=!!msg.alive;}
+        return;
+      }
+      if(msg.t==='leave'){
+        const pid=msg.id||fromId;
+        const nm=(playersMeta[pid]&&playersMeta[pid].name)||'Người chơi';
+        delete playersMeta[pid]; removeRemotePlayer(pid); delete mqttLastSeen[pid];
+        addChat('',nm+' đã rời phòng.',true);
+        updateHud(); renderScoreboard();
+        return;
+      }
+      handleClientData(msg);
+    }
+  }
+
+  function fbSendEvt(obj){
+    if(!fbRoomBase) return;
+    const eid=Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
+    fbSeenEvts.add(eid);
+    const payload={...obj, fromId:myNetId, ts:Date.now()};
+    fetch(fbRoomBase+'/events/'+eid+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
+  }
+  function fbPushMe(){
+    if(!fbRoomBase||!myNetId||mode!=='online') return;
+    const me=playersMeta[myNetId]||{id:myNetId,name:myNick,team:'ffa',kills:0,deaths:0,alive:true};
+    const data={
+      id:myNetId, name:me.name||myNick, team:me.team||'ffa',
+      kills:me.kills||0, deaths:me.deaths||0, alive:hp>0&&respawnTimer<=0,
+      x:+(pos?pos.x:0).toFixed(2), y:+(pos?pos.y:1.75).toFixed(2), z:+(pos?pos.z:0).toFixed(2),
+      yaw:+(yaw||0).toFixed(3), st:stance||'stand', ts:Date.now()
+    };
+    fetch(fbRoomBase+'/players/'+myNetId+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}).catch(()=>{});
+  }
+  async function fbPollRoom(){
+    if(!fbRoomBase||fbBusy||mode!=='online') return;
+    fbBusy=true;
+    try{
+      const res=await fetch(fbRoomBase+'.json',{cache:'no-store'});
+      if(!res.ok){fbBusy=false; return;}
+      const room=await res.json();
+      if(!room||!room.meta){fbBusy=false; return;}
+      const now=Date.now(), pls=room.players||{};
+      const activeIds=new Set();
+      Object.entries(pls).forEach(([pid,p])=>{
+        if(!p||typeof p!=='object') return;
+        if(pid!==myNetId && p.ts && (now-p.ts)>15000) return;
+        activeIds.add(pid);
+        const existed=!!playersMeta[pid];
+        playersMeta[pid]={id:pid,name:p.name||'Người chơi',team:p.team||'ffa',kills:p.kills||0,deaths:p.deaths||0,alive:p.alive!==false};
+        if(pid!==myNetId){
+          const rp=ensureRemotePlayer(pid,p.name||'Đối thủ',p.team||'ffa');
+          if(!existed) addChat('',(p.name||'Người chơi')+' đã vào phòng!',true);
+          if(rp){
+            rp.targetPos.set(Number(p.x)||0,Number(p.y)||1.75,Number(p.z)||0);
+            rp.targetYaw=Number(p.yaw)||0;
+            rp.stance=p.st||'stand';
+            rp.alive=p.alive!==false;
+          }
+        }
+      });
+      Object.keys(remotePlayers).forEach(pid=>{
+        if(!activeIds.has(pid)){
+          const nm=(playersMeta[pid]&&playersMeta[pid].name)||'Người chơi';
+          delete playersMeta[pid]; removeRemotePlayer(pid);
+          addChat('',nm+' đã rời phòng.',true);
+        }
+      });
+      const evts=room.events||{};
+      const entries=Object.entries(evts).sort((a,b)=>(a[1].ts||0)-(b[1].ts||0));
+      for(const [eid,ev] of entries){
+        if(fbSeenEvts.has(eid)) continue;
+        fbSeenEvts.add(eid);
+        if(!ev||ev.fromId===myNetId) continue;
+        if(ev.ts&&(now-ev.ts)>12000) continue;
+        if(ev.t==='shot'){
+          addTracer(new THREE.Vector3(ev.fx,ev.fy,ev.fz),new THREE.Vector3(ev.tx,ev.ty,ev.tz),ev.col||0xf43f5e);
+        }else if(ev.t==='hit'){
+          if(ev.toId===myNetId) handleIncomingHit(ev.fromId,ev.dmg,ev.hs);
+        }else if(ev.t==='died'){
+          if(ev.killerId===myNetId){
+            if(playersMeta[myNetId]) playersMeta[myNetId].kills=(playersMeta[myNetId].kills||0)+1;
+            SFX.kill(); fbPushMe();
+          }
+          const kn=(playersMeta[ev.killerId]&&playersMeta[ev.killerId].name)||'Người chơi';
+          const vn=(playersMeta[ev.victimId]&&playersMeta[ev.victimId].name)||'Người chơi';
+          addKillFeed((ev.hs?'🎯 HEADSHOT ':'💥 ')+kn+' hạ '+vn,ev.hs);
+          const rp=remotePlayers[ev.victimId];
+          if(rp){rp.alive=false; spawnParticles(rp.group.position.clone().add(new THREE.Vector3(0,1.4,0)),0x38bdf8,16);}
+          if(isHost) checkOnlineWin();
+        }else if(ev.t==='chat'){
+          addChat(ev.name||'Người chơi',ev.text||'',false);
+        }else if(ev.t==='rematch'){
+          matchOver=false; hp=100; respawnTimer=0;
+          if(playersMeta[myNetId]){playersMeta[myNetId].kills=0;playersMeta[myNetId].deaths=0;playersMeta[myNetId].alive=true;}
+          if(ev.map) buildArena(ev.map);
+          const sp=getRandomSpawnPos(); pos.set(sp.x,1.75,sp.z); yaw=sp.yaw;
+          resetMatchWeapons(); fbPushMe();
+          $('#fps-screen').classList.add('hide'); running=true; updateHud(); syncLockUI();
+          addKillFeed('🔄 TRẬN ĐẤU MỚI BẮT ĐẦU!',false);
+        }else if(ev.t==='matchEnd'){
+          matchOver=true; showOnlineEnd(ev.winner||'KẾT THÚC TRẬN!');
+        }
+      }
+      if(fbSeenEvts.size>250){fbSeenEvts=new Set(Array.from(fbSeenEvts).slice(-120));}
+      updateHud(); renderScoreboard();
+    }catch(e){}
+    fbBusy=false;
+  }
+
   function sendNet(obj){
+    if(netTransport==='relay'){
+      if(!mqttClient||!mqttClient.connected||!mqttTopic) return;
+      try{mqttClient.publish(mqttTopic,JSON.stringify({...obj,_from:myNetId}),{qos:0});}catch(e){}
+      return;
+    }
+    if(netTransport==='firebase'){
+      if(!fbRoomBase) return;
+      if(obj.t==='pos') return;
+      fbSendEvt(obj);
+      return;
+    }
     if(isHost){
       Object.values(hostConns).forEach(c=>{if(c.open){try{c.send(obj);}catch(e){}}});
     }else if(hostConn&&hostConn.open){
@@ -2120,7 +2370,16 @@ const FPS=(()=>{
     }
   }
   function sendToPeer(id,obj){
-    const c=hostConns[id]; if(c&&c.open){try{c.send(obj);}catch(e){}}
+    if(netTransport==='relay'){
+      if(!mqttClient||!mqttClient.connected||!mqttTopic) return;
+      try{mqttClient.publish(mqttTopic,JSON.stringify({...obj,_to:id,_from:myNetId}),{qos:0});}catch(e){}
+      return;
+    }
+    if(netTransport==='firebase'){fbSendEvt({...obj,toId:id}); return;}
+    const c=hostConns[id];
+    if(!c) return;
+    if(c.open){try{c.send(obj);}catch(e){}}
+    else{c.once('open',()=>{try{c.send(obj);}catch(e){}});}
   }
   function addChat(sender,text,isSys){
     const log=$('#fps-chat-log'); if(!log) return;
@@ -2542,12 +2801,13 @@ const FPS=(()=>{
       if(dmgTimer>0){dmgTimer-=dt; if(dmgTimer<=0)$('#fps-vignette').classList.remove('dmg');}
       if(xhairTimer>0){xhairTimer-=dt; if(xhairTimer<=0)$('#fps-xhair').classList.remove('fire');}
 
-      // Sync online state ~25Hz (including stance & player ID!)
+      // Sync online state (14Hz on Auto Cloud Relay, 25Hz on P2P)
       if(mode==='online'){
         netTick+=dt;
-        if(netTick>=0.04){
+        const step=netTransport==='relay'?0.07:0.04;
+        if(netTick>=step){
           netTick=0;
-          sendNet({t:'pos',id:myNetId,x:pos.x,y:Math.max(0,pos.y-curEyeH),z:pos.z,yaw,st:stance,alive:respawnTimer<=0});
+          sendNet({t:'pos',id:myNetId,x:+pos.x.toFixed(2),y:+Math.max(0,pos.y-curEyeH).toFixed(2),z:+pos.z.toFixed(2),yaw:+yaw.toFixed(3),st:stance,alive:respawnTimer<=0});
         }
       }
 
@@ -2791,6 +3051,21 @@ const FPS=(()=>{
   }
 
   function cleanupPeer(){
+    clearInterval(joinRetryTimer); joinRetryTimer=null;
+    clearTimeout(joinTimeoutTimer); joinTimeoutTimer=null;
+    clearInterval(mqttPruneTimer); mqttPruneTimer=null;
+    if(mqttClient){
+      try{if(mqttClient.connected&&mqttTopic&&myNetId) mqttClient.publish(mqttTopic,JSON.stringify({t:'leave',id:myNetId,_from:myNetId}));}catch(e){}
+      try{mqttClient.end(true);}catch(e){}
+      mqttClient=null;
+    }
+    mqttTopic=''; mqttLastSeen={};
+    clearInterval(fbPollTimer); fbPollTimer=null;
+    clearInterval(fbPushTimer); fbPushTimer=null;
+    if(fbRoomBase&&myNetId){
+      fetch(fbRoomBase+'/players/'+myNetId+'.json',{method:'DELETE'}).catch(()=>{});
+    }
+    fbRoomBase=''; fbBusy=false; fbSeenEvts.clear();
     Object.values(hostConns).forEach(c=>{try{c.close();}catch(e){}});
     hostConns={};
     if(hostConn){try{hostConn.close();}catch(e){} hostConn=null;}
@@ -2841,17 +3116,20 @@ const FPS=(()=>{
   function handleHostData(fromId,msg){
     if(!msg||typeof msg!=='object') return;
     if(msg.t==='hello'){
-      const list=Object.values(playersMeta);
-      const bCnt=list.filter(p=>p.team==='blue').length, rCnt=list.filter(p=>p.team==='red').length;
-      const team=onlineMode==='tdm'?(bCnt<=rCnt?'blue':'red'):'ffa';
-      const meta={id:fromId,name:String(msg.name||'Người chơi').slice(0,14),team,kills:0,deaths:0,alive:true};
-      playersMeta[fromId]=meta;
-      ensureRemotePlayer(fromId,meta.name,meta.team);
+      const existed=!!playersMeta[fromId];
+      if(!existed){
+        const list=Object.values(playersMeta);
+        const bCnt=list.filter(p=>p.team==='blue').length, rCnt=list.filter(p=>p.team==='red').length;
+        const team=onlineMode==='tdm'?(bCnt<=rCnt?'blue':'red'):'ffa';
+        const meta={id:fromId,name:String(msg.name||'Người chơi').slice(0,14),team,kills:0,deaths:0,alive:true};
+        playersMeta[fromId]=meta;
+        ensureRemotePlayer(fromId,meta.name,meta.team);
+        Object.entries(hostConns).forEach(([pid,c])=>{if(pid!==fromId&&c.open)c.send({t:'join',player:meta});});
+        addChat('',meta.name+' đã vào phòng!',true);
+        addKillFeed('🟢 '+meta.name+' đã tham gia trận đấu',false);
+        updateHud(); renderScoreboard();
+      }
       sendToPeer(fromId,{t:'welcome',yourId:fromId,roomCode,omode:onlineMode,killLimit,map:curMap,players:playersMeta});
-      Object.entries(hostConns).forEach(([pid,c])=>{if(pid!==fromId&&c.open)c.send({t:'join',player:meta});});
-      addChat('',meta.name+' đã vào phòng!',true);
-      addKillFeed('🟢 '+meta.name+' đã tham gia trận đấu',false);
-      updateHud(); renderScoreboard();
     }else if(msg.t==='pos'){
       const rp=remotePlayers[fromId];
       if(rp){rp.targetPos.set(msg.x,msg.y,msg.z); rp.targetYaw=msg.yaw; rp.stance=msg.st||'stand'; rp.alive=!!msg.alive;}
@@ -2885,8 +3163,11 @@ const FPS=(()=>{
   function handleClientData(msg){
     if(!msg||typeof msg!=='object') return;
     if(msg.t==='welcome'){
+      clearInterval(joinRetryTimer); joinRetryTimer=null;
+      clearTimeout(joinTimeoutTimer); joinTimeoutTimer=null;
+      if(mode==='online' && myNetId===msg.yourId) return;
       myNetId=msg.yourId; roomCode=msg.roomCode; onlineMode=msg.omode||'ffa'; killLimit=msg.killLimit||15;
-      if(msg.map) buildArena(msg.map);
+      if(msg.map) curMap=msg.map;
       playersMeta=msg.players||{};
       startOnlineMatch(false);
       Object.values(playersMeta).forEach(p=>{if(p.id!==myNetId) ensureRemotePlayer(p.id,p.name,p.team);});
@@ -2937,14 +3218,62 @@ const FPS=(()=>{
     }
   }
 
-  function createOnlineRoom(onUpdate){
-    if(typeof Peer==='undefined'){onUpdate('Không tải được thư viện Online (cần kết nối mạng).');return;}
+  async function createOnlineRoom(onUpdate){
     cleanupPeer();
     isHost=true; myNetId='host';
     roomCode='Y55'+Math.floor(1000+Math.random()*9000);
-    onUpdate('Đang tạo phòng '+roomCode+'...');
+    const fbUrl=WEB_SYNC.getFbUrl();
+    if(netTransport==='relay'){
+      onUpdate('🌐 Đang mở phòng Auto Cloud '+roomCode+'...');
+      connectMqttRelay(roomCode, handleRelayMsg, srv=>{
+        playersMeta={host:{id:'host',name:myNick,team:onlineMode==='tdm'?'blue':'ffa',kills:0,deaths:0,alive:true}};
+        startOnlineMatch(true);
+        mqttPruneTimer=setInterval(()=>{
+          const now=Date.now();
+          Object.keys(remotePlayers).forEach(pid=>{
+            if(mqttLastSeen[pid]&&(now-mqttLastSeen[pid])>15000){
+              const nm=(playersMeta[pid]&&playersMeta[pid].name)||'Người chơi';
+              delete playersMeta[pid]; removeRemotePlayer(pid); delete mqttLastSeen[pid];
+              addChat('',nm+' đã mất kết nối.',true); updateHud(); renderScoreboard();
+            }
+          });
+        },4000);
+        toast('🌐 Đã mở phòng '+roomCode+' ('+srv+') — Không cần Firebase!');
+        addChat('','🌐 Phòng '+roomCode+' đã mở! Chỉ cần gửi mã '+roomCode+' cho bạn bè vào ngay (cả 4G/5G & iOS).',true);
+      }, ()=>{
+        onUpdate('⚠️ Cloud Relay tạm bận, tự động chuyển sang P2P...');
+        netTransport='p2p';
+        createOnlineRoom(onUpdate);
+      });
+      return;
+    }
+    if(netTransport==='firebase'){
+      if(!fbUrl){onUpdate('⚠️ Chưa gắn link Firebase ở mục ⚡ Auto Sync. Hãy gắn link Firebase hoặc chuyển sang chế độ P2P!'); return;}
+      onUpdate('🔥 Đang tạo phòng Firebase '+roomCode+'...');
+      fbRoomBase=fbUrl+'/fps_rooms/'+encodeURIComponent(roomCode);
+      const initData={
+        meta:{roomCode,omode:onlineMode,killLimit,map:curMap,created:Date.now()},
+        players:{host:{id:'host',name:myNick,team:onlineMode==='tdm'?'blue':'ffa',kills:0,deaths:0,alive:true,x:0,y:1.75,z:0,yaw:0,st:'stand',ts:Date.now()}}
+      };
+      try{
+        const r=await fetch(fbRoomBase+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(initData)});
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        playersMeta={host:{id:'host',name:myNick,team:onlineMode==='tdm'?'blue':'ffa',kills:0,deaths:0,alive:true}};
+        startOnlineMatch(true);
+        fbPushTimer=setInterval(fbPushMe,150);
+        fbPollTimer=setInterval(fbPollRoom,160);
+        toast('🔥 Đã tạo phòng Firebase '+roomCode+' — Xuyên 4G/5G & iOS!');
+        addChat('','Phòng Firebase '+roomCode+' đã mở! Gửi mã cho bạn bè (cùng link Firebase) để vào ngay.',true);
+      }catch(e){
+        fbRoomBase='';
+        onUpdate('⚠️ Lỗi tạo phòng Firebase ('+e.message+'). Kiểm tra lại link hoặc Rules Firebase.');
+      }
+      return;
+    }
+    if(typeof Peer==='undefined'){onUpdate('Không tải được thư viện Online (cần kết nối mạng).');return;}
+    onUpdate('Đang tạo phòng P2P '+roomCode+'...');
     try{
-      peer=new Peer('vp_arena_'+roomCode);
+      peer=new Peer('vp_arena_'+roomCode, PEER_CFG);
       peer.on('open',()=>{
         playersMeta={host:{id:'host',name:myNick,team:onlineMode==='tdm'?'blue':'ffa',kills:0,deaths:0,alive:true}};
         startOnlineMatch(true);
@@ -2956,6 +3285,7 @@ const FPS=(()=>{
         const pid='p_'+Math.random().toString(36).slice(2,8);
         hostConns[pid]=c;
         c.on('data',msg=>handleHostData(pid,msg));
+        c.on('error',()=>{delete hostConns[pid];});
         c.on('close',()=>{
           delete hostConns[pid];
           const nm=(playersMeta[pid]&&playersMeta[pid].name)||'Người chơi';
@@ -2965,29 +3295,110 @@ const FPS=(()=>{
           updateHud(); renderScoreboard();
         });
       });
-      peer.on('error',err=>{onUpdate('Lỗi kết nối Online ('+(err.type||'network')+'). Bạn vẫn có thể chơi Đấu Bot.');});
+      peer.on('error',err=>{onUpdate('Lỗi kết nối Online ('+(err.type||'network')+'). Nếu dùng 4G/5G bị chặn P2P, hãy bật chế độ 🔥 Firebase Relay.');});
     }catch(e){onUpdate('Trình duyệt không hỗ trợ kết nối Online P2P.');}
   }
 
-  function joinOnlineRoom(code,onUpdate){
-    if(typeof Peer==='undefined'){onUpdate('Không tải được thư viện Online.');return;}
-    const clean=code.trim().toUpperCase();
+  async function joinOnlineRoom(code,onUpdate){
+    let clean=code.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+    if(/^\d{4}$/.test(clean)) clean='Y55'+clean;
     if(!clean){onUpdate('Vui lòng nhập mã phòng!');return;}
     cleanupPeer(); isHost=false; roomCode=clean;
-    onUpdate('Đang kết nối vào phòng '+clean+'...');
+    const fbUrl=WEB_SYNC.getFbUrl();
+    if(netTransport==='relay'){
+      myNetId='p_'+Math.random().toString(36).slice(2,8);
+      onUpdate('🌐 Đang vào phòng Auto Cloud '+clean+'...');
+      connectMqttRelay(clean, handleRelayMsg, srv=>{
+        onUpdate('Đã kết nối máy chủ ('+srv+'), đang gọi chủ phòng '+clean+'...');
+        const pingHost=()=>sendNet({t:'hello',name:myNick});
+        pingHost();
+        let tries=0;
+        joinRetryTimer=setInterval(()=>{
+          tries++;
+          if(mode==='online'||tries>9){clearInterval(joinRetryTimer); joinRetryTimer=null; return;}
+          pingHost();
+        },900);
+        joinTimeoutTimer=setTimeout(()=>{
+          if(mode!=='online'){
+            cleanupPeer();
+            onUpdate('❌ Không thấy chủ phòng '+clean+' phản hồi. Kiểm tra lại mã phòng hoặc đảm bảo chủ phòng đang ở trong trận!');
+          }
+        },10000);
+      }, ()=>{
+        onUpdate('⚠️ Cloud Relay tạm bận, tự động chuyển sang P2P...');
+        netTransport='p2p';
+        joinOnlineRoom(clean,onUpdate);
+      });
+      return;
+    }
+    if(netTransport==='firebase'){
+      if(!fbUrl){onUpdate('⚠️ Chưa gắn link Firebase ở mục ⚡ Auto Sync. Hãy gắn cùng link Firebase với chủ phòng hoặc đổi sang P2P!'); return;}
+      onUpdate('🔥 Đang vào phòng Firebase '+clean+'...');
+      fbRoomBase=fbUrl+'/fps_rooms/'+encodeURIComponent(clean);
+      try{
+        const r=await fetch(fbRoomBase+'.json',{cache:'no-store'});
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        const room=await r.json();
+        if(!room||!room.meta){fbRoomBase=''; onUpdate('❌ Không tìm thấy phòng Firebase '+clean+'. Kiểm tra lại mã phòng!'); return;}
+        myNetId='p_'+Math.random().toString(36).slice(2,8);
+        onlineMode=room.meta.omode||'ffa'; killLimit=room.meta.killLimit||15;
+        if(room.meta.map) curMap=room.meta.map;
+        const list=Object.values(room.players||{});
+        const bCnt=list.filter(p=>p.team==='blue').length, rCnt=list.filter(p=>p.team==='red').length;
+        const team=onlineMode==='tdm'?(bCnt<=rCnt?'blue':'red'):'ffa';
+        playersMeta={};
+        Object.entries(room.players||{}).forEach(([pid,p])=>{
+          if(p) playersMeta[pid]={id:pid,name:p.name||'Người chơi',team:p.team||'ffa',kills:p.kills||0,deaths:p.deaths||0,alive:p.alive!==false};
+        });
+        playersMeta[myNetId]={id:myNetId,name:myNick,team,kills:0,deaths:0,alive:true};
+        startOnlineMatch(false);
+        Object.values(playersMeta).forEach(p=>{if(p.id!==myNetId) ensureRemotePlayer(p.id,p.name,p.team);});
+        fbPushMe();
+        fbPushTimer=setInterval(fbPushMe,150);
+        fbPollTimer=setInterval(fbPollRoom,160);
+        addChat('','🔥 Đã vào phòng Firebase '+clean+' ('+Object.keys(playersMeta).length+' người chơi)!',true);
+        updateHud();
+      }catch(e){
+        fbRoomBase='';
+        onUpdate('⚠️ Không thể kết nối phòng Firebase ('+e.message+').');
+      }
+      return;
+    }
+    if(typeof Peer==='undefined'){onUpdate('Không tải được thư viện Online.');return;}
+    onUpdate('Đang kết nối P2P vào phòng '+clean+'...');
     try{
-      peer=new Peer();
+      peer=new Peer(PEER_CFG);
+      joinTimeoutTimer=setTimeout(()=>{
+        if(mode!=='online'){
+          cleanupPeer();
+          onUpdate('⏱️ Hết thời gian kết nối P2P tới '+clean+'. Mạng 4G/5G hoặc Wi-Fi đang chặn P2P — hãy cùng nối Wi-Fi hoặc bật chế độ 🔥 Firebase Relay!');
+        }
+      },12000);
       peer.on('open',()=>{
-        const c=peer.connect('vp_arena_'+clean,{reliable:false});
+        const c=peer.connect('vp_arena_'+clean,{reliable:true,serialization:'json'});
         hostConn=c;
-        c.on('open',()=>{c.send({t:'hello',name:myNick});});
+        const sendHello=()=>{if(c.open){try{c.send({t:'hello',name:myNick});}catch(e){}}};
+        c.on('open',()=>{
+          onUpdate('Đã chạm tới chủ phòng '+clean+', đang đồng bộ bản đồ...');
+          sendHello();
+          let tries=0;
+          joinRetryTimer=setInterval(()=>{
+            tries++;
+            if(mode==='online'||tries>6){clearInterval(joinRetryTimer); joinRetryTimer=null; return;}
+            sendHello();
+          },1000);
+        });
         c.on('data',handleClientData);
+        c.on('error',()=>{onUpdate('Lỗi kênh kết nối tới phòng '+clean+'. Thử lại hoặc dùng 🔥 Firebase Relay.');});
         c.on('close',()=>{
-          addChat('','🔴 Chủ phòng đã đóng kết nối.',true);
-          toast('Chủ phòng đã thoát');
+          if(mode==='online'){addChat('','🔴 Chủ phòng đã đóng kết nối.',true); toast('Chủ phòng đã thoát');}
         });
       });
-      peer.on('error',()=>{onUpdate('Không tìm thấy phòng '+clean+' hoặc lỗi mạng.');});
+      peer.on('error',err=>{
+        clearTimeout(joinTimeoutTimer); joinTimeoutTimer=null;
+        const why=err&&err.type==='peer-unavailable'?'Không tìm thấy phòng '+clean+' (chủ phòng đã thoát hoặc sai mã).':'Lỗi mạng P2P ('+(err&&err.type||'network')+'). Thử dùng 🔥 Firebase Relay.';
+        onUpdate(why);
+      });
     }catch(e){onUpdate('Không thể kết nối phòng Online.');}
   }
 
@@ -3090,6 +3501,11 @@ const FPS=(()=>{
             <option value="25" ${killLimit===25?'selected':''}>25 mạng</option>
             <option value="0" ${killLimit===0?'selected':''}>Vô tận</option>
           </select>
+          <select class="fps-inp" id="f-trans" style="letter-spacing:0" title="Chọn phương thức kết nối">
+            <option value="relay" ${netTransport==='relay'?'selected':''}>🌐 Auto Cloud (Ko cần Firebase)</option>
+            <option value="p2p" ${netTransport==='p2p'?'selected':''}>⚡ P2P Trực tiếp</option>
+            <option value="firebase" ${netTransport==='firebase'?'selected':''}>🔥 Firebase riêng</option>
+          </select>
         </div>
         <div class="row" style="gap:8px;margin-bottom:8px">
           <button class="hud-btn" id="f-host" style="flex:1;padding:9px;border-color:#34d399;color:#34d399">➕ Tạo phòng &amp; Vào ngay</button>
@@ -3115,9 +3531,11 @@ const FPS=(()=>{
     $('#f-mobed').onclick=()=>{touchOn=true;$('#fps-touch-btn').classList.add('on');openMobLayoutEditor();};
     $('#f-fs').onclick=()=>APP_PWA.toggleFullscreen();
     const fAdm=$('#f-adm'); if(fAdm) fAdm.onclick=openAdminConsole;
+    $('#f-trans').onchange=()=>{netTransport=$('#f-trans').value;};
     const syncOnlineOpts=()=>{
       const nv=$('#f-nick').value.trim(); if(nv){myNick=nv; setNick(nv);}
       onlineMode=$('#f-omode').value; killLimit=+$('#f-limit').value;
+      netTransport=$('#f-trans').value;
     };
     const msgEl=$('#f-net-msg');
     $('#f-host').onclick=()=>{SFX.init(); syncOnlineOpts(); createOnlineRoom(txt=>{msgEl.textContent=txt;});};
