@@ -231,9 +231,24 @@ details.i .in{padding:2px 4px 14px 28px}
 @media (max-width:640px){.arm-grid,.kb-grid{grid-template-columns:1fr}}
 #fps-canvas-wrap{position:absolute;inset:0;width:100%;height:100%}
 #fps-canvas-wrap canvas{display:block;width:100%;height:100%}
-#fps-vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at center,transparent 56%,rgba(5,9,16,.62) 100%);transition:box-shadow .15s}
+#fps-canvas-wrap{transition:filter .35s ease}
+#fps-canvas-wrap.dead{filter:grayscale(.72) contrast(1.15) brightness(.72)}
+#fps-vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at center,transparent 56%,rgba(5,9,16,.62) 100%);transition:box-shadow .22s,background .25s}
 #fps-vignette.dmg{box-shadow:inset 0 0 95px 30px rgba(239,68,68,.75)}
+#fps-vignette.dead{background:radial-gradient(circle at center,rgba(127,29,29,.18) 25%,rgba(69,10,10,.88) 100%);box-shadow:inset 0 0 140px 45px rgba(220,38,38,.85)}
+#fps-vignette.respawn{box-shadow:inset 0 0 130px 40px rgba(56,189,248,.85),inset 0 0 40px 10px rgba(224,242,254,.55)}
+#fps-vignette.shield{box-shadow:inset 0 0 55px 12px rgba(56,189,248,.42)}
 #fps-vignette.scope{background:radial-gradient(circle at center,transparent 20%,rgba(2,5,10,.96) 40%)}
+#fps-death-fx{position:absolute;inset:0;z-index:6;pointer-events:none;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px}
+#fps-death-fx.on{display:flex;animation:dfxIn .28s ease-out}
+@keyframes dfxIn{from{opacity:0;transform:scale(1.08)}to{opacity:1;transform:scale(1)}}
+.dfx-card{background:rgba(15,10,18,.82);border:1.5px solid rgba(248,113,113,.65);border-radius:16px;padding:16px 26px;backdrop-filter:blur(8px);box-shadow:0 16px 48px rgba(0,0,0,.65);min-width:250px}
+.dfx-title{font-size:1.45rem;font-weight:900;letter-spacing:.08em;color:#f87171;text-shadow:0 0 18px rgba(239,68,68,.75)}
+.dfx-sub{font-size:.86rem;color:#e2e8f0;margin-top:4px}
+.dfx-bar{height:6px;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden;margin-top:12px}
+.dfx-bar i{display:block;height:100%;background:linear-gradient(90deg,#ef4444,#38bdf8);transition:width .08s linear}
+#fps-respawn-tag{position:absolute;top:calc(68px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;display:none;background:rgba(8,47,73,.88);border:1.5px solid #38bdf8;color:#e0f2fe;padding:6px 16px;border-radius:99px;font-size:.82rem;font-weight:800;letter-spacing:.05em;box-shadow:0 0 22px rgba(56,189,248,.45)}
+#fps-respawn-tag.on{display:block}
 #fps-scope-lines{position:absolute;inset:0;pointer-events:none;display:none}
 #fps-scope-lines.on{display:block}
 #fps-scope-lines::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgba(56,189,248,.55)}
@@ -347,6 +362,8 @@ details.i .in{padding:2px 4px 14px 28px}
   <div id="fps-canvas-wrap"></div>
   <canvas id="fps-esp-canvas" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas>
   <div id="fps-vignette"></div>
+  <div id="fps-death-fx"><div class="dfx-card"><div class="dfx-title">💀 BẠN ĐÃ BỊ HẠ</div><div class="dfx-sub" id="dfx-sub">Đang hồi sinh...</div><div class="dfx-bar"><i id="dfx-prog" style="width:100%"></i></div></div></div>
+  <div id="fps-respawn-tag">⚡ ĐÃ HỒI SINH · KHIÊN BẢO VỆ</div>
   <div id="fps-scope-lines"></div>
   <div id="fps-xhair">
     <div class="xh-line xh-t"></div>
@@ -1241,6 +1258,8 @@ const SFX=(()=>{
     step(sprint){init(); noise(0.045,sprint?420:300,sprint?0.12:0.07,'lowpass');},
     land(){init(); noise(0.09,220,0.22,'lowpass'); tone(95,38,0.1,0.16,'sine');},
     hurt(){init(); tone(140,58,0.18,0.25,'sawtooth');},
+    death(){init(); tone(180,36,0.55,0.34,'sawtooth'); noise(0.35,280,0.32,'lowpass'); setTimeout(()=>tone(110,44,0.32,0.2,'sine'),140);},
+    respawn(){init(); tone(320,640,0.18,0.22,'triangle'); setTimeout(()=>tone(540,1080,0.24,0.2,'sine'),110); setTimeout(()=>noise(0.14,1800,0.12,'bandpass'),40);},
     pickup(){init(); tone(520,1040,0.18,0.14,'sine');},
     wave(){init(); tone(440,660,0.14,0.14,'triangle'); setTimeout(()=>tone(660,880,0.22,0.16,'triangle'),140);}
   };
@@ -1369,11 +1388,11 @@ const FPS=(()=>{
   let roomCode='', netStatus='', onlineMode='ffa', killLimit=15, matchOver=false;
   // Admin Cheat System
   const ADM_PWD_KEY='study_fps_admpwd_v1';
-  function getAdmPwd(){try{return localStorage.getItem(ADM_PWD_KEY)||'zundeptry';}catch(e){return 'zundeptry';}}
+  function getAdmPwd(){try{return localStorage.getItem(ADM_PWD_KEY)||'adminy55';}catch(e){return 'adminy55';}}
   function setAdmPwd(v){try{localStorage.setItem(ADM_PWD_KEY,v);}catch(e){}}
   let adminUnlocked=false;
   const cheats={god:false,infAmmo:false,rapid:false,oneHit:false,speed:false,lowGrav:false,aimbot:false,silentAim:false,esp:false};
-  let playersMeta={}, remotePlayers={}, netTick=0, respawnTimer=0, sbOpen=false, chatOpen=false;
+  let playersMeta={}, remotePlayers={}, netTick=0, respawnTimer=0, deathMax=3.0, deathAnim=0, deathReason='', spawnShield=0, spawnFx=0, shockRings=[], sbOpen=false, chatOpen=false;
 
   const curWeapon=()=>WEAPONS[loadout[curSlot]];
 
@@ -2021,6 +2040,8 @@ const FPS=(()=>{
     bullets.forEach(b=>scene.remove(b.mesh)); bullets=[];
     tracers.forEach(t=>scene.remove(t.line)); tracers=[];
     particles.forEach(p=>scene.remove(p.mesh)); particles=[];
+    shockRings.forEach(s=>{scene.remove(s.ring); if(s.colMesh)scene.remove(s.colMesh);}); shockRings=[];
+    clearDeathRespawnFx();
     pickups.forEach(p=>scene.remove(p.mesh)); pickups=[];
     Object.values(remotePlayers).forEach(rp=>scene.remove(rp.group));
     remotePlayers={};
@@ -2094,6 +2115,56 @@ const FPS=(()=>{
     mesh.position.set(px,0.8,pz); scene.add(mesh); pickups.push({mesh,type,t:0});
   }
 
+  function spawnRing(pt,color,maxR,dur,beam){
+    if(!scene) return;
+    const rGeo=new THREE.RingGeometry(0.28,0.46,24);
+    const rMat=new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide,transparent:true,opacity:0.9});
+    const ring=new THREE.Mesh(rGeo,rMat);
+    ring.rotation.x=-Math.PI/2;
+    ring.position.set(pt.x,0.08,pt.z);
+    scene.add(ring);
+    let colMesh=null;
+    if(beam){
+      const bGeo=new THREE.CylinderGeometry(0.55,0.85,6.5,16,1,true);
+      const bMat=new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide,transparent:true,opacity:0.42});
+      colMesh=new THREE.Mesh(bGeo,bMat);
+      colMesh.position.set(pt.x,3.25,pt.z);
+      scene.add(colMesh);
+    }
+    shockRings.push({ring,colMesh,age:0,dur:dur||0.65,maxR:maxR||3.0});
+  }
+  function triggerDeathFx(dur,reason){
+    respawnTimer=dur; deathMax=dur; deathAnim=0; deathReason=reason||'Bạn đã bị hạ';
+    spawnShield=0; spawnFx=0;
+    SFX.death();
+    toggleZoom(false);
+    const cw=$('#fps-canvas-wrap'), vig=$('#fps-vignette'), dfx=$('#fps-death-fx'), rt=$('#fps-respawn-tag');
+    if(cw) cw.classList.add('dead');
+    if(vig){vig.classList.remove('respawn','shield'); vig.classList.add('dead');}
+    if(dfx) dfx.classList.add('on');
+    if(rt) rt.classList.remove('on');
+    if(pos) spawnRing(pos,0xef4444,3.4,0.7,false);
+  }
+  function triggerRespawnFx(spPos){
+    deathAnim=0; spawnShield=2.2; spawnFx=0.7;
+    SFX.respawn();
+    const cw=$('#fps-canvas-wrap'), vig=$('#fps-vignette'), dfx=$('#fps-death-fx'), rt=$('#fps-respawn-tag');
+    if(cw) cw.classList.remove('dead');
+    if(vig){vig.classList.remove('dead','dmg'); vig.classList.add('respawn');}
+    if(dfx) dfx.classList.remove('on');
+    if(rt){rt.textContent='⚡ ĐÃ HỒI SINH · KHIÊN BẢO VỆ (2s)'; rt.classList.add('on');}
+    if(camera){camera.fov=94; camera.updateProjectionMatrix();}
+    if(spPos) spawnRing(spPos,0x38bdf8,3.6,0.75,true);
+    if(spPos) spawnParticles(new THREE.Vector3(spPos.x,1.1,spPos.z),0x38bdf8,18);
+  }
+  function clearDeathRespawnFx(){
+    deathAnim=0; spawnShield=0; spawnFx=0;
+    const cw=$('#fps-canvas-wrap'), vig=$('#fps-vignette'), dfx=$('#fps-death-fx'), rt=$('#fps-respawn-tag');
+    if(cw) cw.classList.remove('dead');
+    if(vig) vig.classList.remove('dead','respawn','shield');
+    if(dfx) dfx.classList.remove('on');
+    if(rt) rt.classList.remove('on');
+  }
   function spawnParticles(pt,color,count){
     const geo=new THREE.BoxGeometry(0.08,0.08,0.08), mat=new THREE.MeshBasicMaterial({color});
     for(let i=0;i<count;i++){
@@ -2220,7 +2291,7 @@ const FPS=(()=>{
         sendNet({t:'killEvent',killerId:msg.killerId,victimId:msg.victimId,hs:msg.hs,players:playersMeta});
         updateHud(); renderScoreboard(); checkOnlineWin();
       }else if(msg.t==='respawn'){
-        if(remotePlayers[fromId]) remotePlayers[fromId].alive=true;
+        if(remotePlayers[fromId]){remotePlayers[fromId].alive=true; spawnRing(remotePlayers[fromId].group.position,0x38bdf8,2.8,0.65,true);}
       }else if(msg.t==='chat'){
         addChat(msg.name,msg.text,false);
       }else if(msg.t==='leave'){
@@ -2235,7 +2306,7 @@ const FPS=(()=>{
         return;
       }
       if(msg.t==='respawn'){
-        if(remotePlayers[fromId]) remotePlayers[fromId].alive=true;
+        if(remotePlayers[fromId]){remotePlayers[fromId].alive=true; spawnRing(remotePlayers[fromId].group.position,0x38bdf8,2.8,0.65,true);}
         return;
       }
       if(msg.t==='pos'){
@@ -2668,14 +2739,53 @@ const FPS=(()=>{
       curEyeH+=(targetEyeH-curEyeH)*Math.min(1,dt*12);
 
       let moving=false, prevSprint=sprinting;
+      if(spawnFx>0){
+        spawnFx-=dt;
+        if(spawnFx<=0){
+          const vig=$('#fps-vignette');
+          if(vig){vig.classList.remove('respawn'); if(spawnShield>0) vig.classList.add('shield');}
+        }
+      }
+      if(spawnShield>0){
+        spawnShield-=dt;
+        const rt=$('#fps-respawn-tag');
+        if(spawnShield<=0){
+          spawnShield=0;
+          const vig=$('#fps-vignette'); if(vig) vig.classList.remove('shield');
+          if(rt) rt.classList.remove('on');
+        }else if(rt){
+          rt.textContent='⚡ KHIÊN HỒI SINH ('+spawnShield.toFixed(1)+'s)';
+        }
+      }
+      for(let i=shockRings.length-1;i>=0;i--){
+        const s=shockRings[i]; s.age+=dt;
+        const t=Math.min(1,s.age/s.dur);
+        const sc=1+t*s.maxR;
+        s.ring.scale.set(sc,sc,1);
+        s.ring.material.opacity=Math.max(0,(1-t)*0.9);
+        if(s.colMesh){
+          s.colMesh.scale.set(1-t*0.5,1,1-t*0.5);
+          s.colMesh.material.opacity=Math.max(0,(1-t)*0.45);
+        }
+        if(s.age>=s.dur){
+          scene.remove(s.ring); if(s.colMesh) scene.remove(s.colMesh);
+          shockRings.splice(i,1);
+        }
+      }
+
       if(respawnTimer>0){
         respawnTimer-=dt; sprinting=false;
+        deathAnim=Math.min(1,deathAnim+dt*2.4);
+        const sub=$('#dfx-sub'), bar=$('#dfx-prog');
+        if(sub) sub.textContent=deathReason+' · Hồi sinh sau '+Math.max(0,respawnTimer).toFixed(1)+'s';
+        if(bar) bar.style.width=Math.max(0,Math.min(100,(respawnTimer/Math.max(0.1,deathMax))*100))+'%';
         if(respawnTimer<=0){
           respawnTimer=0; hp=100; stance='stand'; curEyeH=1.75; velY=0; grounded=true;
           const sp=getRandomSpawnPos();
           pos.set(sp.x,1.75,sp.z); yaw=sp.yaw; pitch=0;
+          triggerRespawnFx(pos);
           if(mode==='online') sendNet({t:'respawn'});
-          addKillFeed('🔄 ĐÃ HỒI SINH NGẪU NHIÊN!',false);
+          addKillFeed('⚡ ĐÃ HỒI SINH NGẪU NHIÊN!',false);
         }
         updateHud();
       }else{
@@ -2730,13 +2840,18 @@ const FPS=(()=>{
         if(Math.abs(camera.fov-targetFov)>0.05){camera.fov+=(targetFov-camera.fov)*Math.min(1,dt*10); camera.updateProjectionMatrix();}
       }
 
-      // Camera & landing dip / crawl roll
+      // Camera & landing dip / crawl roll / death fall-tilt
       landDip=Math.max(0,landDip-dt*0.7);
-      camera.position.set(pos.x, pos.y-landDip, pos.z);
+      const dEase=1-Math.pow(1-deathAnim,3);
+      const dDrop=respawnTimer>0?(dEase*1.25):0;
+      const dRoll=respawnTimer>0?(dEase*0.44):0;
+      const dPitch=respawnTimer>0?(dEase*0.26):0;
+      camera.position.set(pos.x, Math.max(0.35, pos.y-landDip-dDrop), pos.z);
       camera.rotation.order='YXZ';
       camera.rotation.y=yaw;
-      camera.rotation.x=pitch+recoil*0.35-landDip*0.32;
-      camera.rotation.z=(stance==='prone'&&moving)?Math.sin(bob)*0.028:0;
+      camera.rotation.x=pitch+recoil*0.35-landDip*0.32+dPitch;
+      camera.rotation.z=respawnTimer>0?dRoll:((stance==='prone'&&moving)?Math.sin(bob)*0.028:0);
+      if(gunHolder) gunHolder.visible=(respawnTimer<=0);
 
       // Detailed 3D Weapon Animation (Reload + Sprint + Crouch/Prone + Jump/Land)
       recoil=Math.max(0,recoil-dt*0.98);
@@ -2862,10 +2977,11 @@ const FPS=(()=>{
             if(cheats.god){scene.remove(b.mesh); bullets.splice(i,1); continue;}
             hp-=b.dmg; SFX.hurt(); $('#fps-vignette').classList.add('dmg'); dmgTimer=0.22;
             scene.remove(b.mesh); bullets.splice(i,1); updateHud();
+            if(spawnShield>0){hp=Math.min(100,hp+14); continue;}
             if(hp<=0){
-              if(mode==='online'){hp=0; respawnTimer=3.0; if(playersMeta[myNetId])playersMeta[myNetId].deaths++; addKillFeed('💀 BẠN BỊ BOT HẠ! Hồi sinh ngẫu nhiên sau 3s...',false); updateHud();}
-              else if(soloLives>1){soloLives--; hp=0; respawnTimer=2.5; addKillFeed('🔄 Hồi sinh ngẫu nhiên sau 2.5s (Còn '+soloLives+' mạng)',false); updateHud();}
-              else{hp=0; updateHud(); showGameOver();}
+              if(mode==='online'){hp=0; triggerDeathFx(3.0,'Bị Bot hạ gục'); if(playersMeta[myNetId])playersMeta[myNetId].deaths++; addKillFeed('💀 BẠN BỊ BOT HẠ! Hồi sinh ngẫu nhiên sau 3s...',false); updateHud();}
+              else if(soloLives>1){soloLives--; hp=0; triggerDeathFx(2.5,'Bị Bot hạ · Còn '+soloLives+' mạng'); addKillFeed('🔄 Hồi sinh ngẫu nhiên sau 2.5s (Còn '+soloLives+' mạng)',false); updateHud();}
+              else{hp=0; SFX.death(); updateHud(); showGameOver();}
               break;
             }
           }
@@ -3095,11 +3211,12 @@ const FPS=(()=>{
   }
 
   function handleIncomingHit(fromId,dmg,hs){
-    if(respawnTimer>0||matchOver||cheats.god) return;
+    if(respawnTimer>0||spawnShield>0||matchOver||cheats.god) return;
     hp-=dmg; SFX.hurt(); $('#fps-vignette').classList.add('dmg'); dmgTimer=0.22;
     if(hp<=0){
-      hp=0; respawnTimer=3.0;
+      hp=0;
       const killerName=(playersMeta[fromId]&&playersMeta[fromId].name)||'Đối thủ';
+      triggerDeathFx(3.0,'Bị '+killerName+' hạ'+(hs?' (Headshot)':''));
       addKillFeed('💀 Bị '+killerName+' hạ! Hồi sinh sau 3s...',false);
       if(isHost){
         if(playersMeta[myNetId]) playersMeta[myNetId].deaths++;
@@ -3152,7 +3269,7 @@ const FPS=(()=>{
       sendNet({t:'killEvent',killerId:msg.killerId,victimId:msg.victimId,hs:msg.hs,players:playersMeta});
       updateHud(); renderScoreboard(); checkOnlineWin();
     }else if(msg.t==='respawn'){
-      if(remotePlayers[fromId]) remotePlayers[fromId].alive=true;
+      if(remotePlayers[fromId]){remotePlayers[fromId].alive=true; spawnRing(remotePlayers[fromId].group.position,0x38bdf8,2.8,0.65,true);}
       Object.entries(hostConns).forEach(([pid,c])=>{if(pid!==fromId&&c.open)c.send({t:'respawn',id:fromId});});
     }else if(msg.t==='chat'){
       addChat(msg.name,msg.text,false);
@@ -3417,6 +3534,7 @@ const FPS=(()=>{
     hp=100; soloLives=3; score=0; kills=0; headshots=0; wave=1;
     resetMatchWeapons();
     spawnWave();
+    clearDeathRespawnFx(); triggerRespawnFx(pos);
     $('#fps-screen').classList.add('hide'); running=true; updateHud(); syncLockUI();
     requestMouseLock();
   }
