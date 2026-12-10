@@ -2,7 +2,13 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ôn Tập Y55">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b1120">
+<link rel="icon" id="pwa-icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232f5f9e'/%3E%3Cstop offset='1' stop-color='%230f766e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' rx='42' fill='url(%23g)'/%3E%3Ctext x='96' y='118' font-family='system-ui,sans-serif' font-size='74' font-weight='800' fill='%23fff' text-anchor='middle'%3EY55%3C/text%3E%3C/svg%3E">
 <title>Trang Ôn Tập Tự Tạo · Trắc Nghiệm &amp; Quản Lý Câu Hỏi</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -17,7 +23,7 @@ html,body{height:100%}
 body{background:var(--bg);color:var(--ink);font:15px/1.55 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0}
-#app{min-height:100%;height:100%;display:flex;flex-direction:column;max-width:1180px;margin:0 auto;padding:16px 28px 14px}
+#app{min-height:100%;height:100%;display:flex;flex-direction:column;max-width:1180px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top,0px)) calc(28px + env(safe-area-inset-right,0px)) calc(14px + env(safe-area-inset-bottom,0px)) calc(28px + env(safe-area-inset-left,0px))}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .sp{flex:1}
 .mut{color:var(--mut)}
@@ -156,7 +162,7 @@ details.i .in{padding:2px 4px 14px 28px}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 
 /* ================= HIDDEN 3D FPS OVERLAY ================= */
-#fps-overlay{position:fixed;inset:0;z-index:40;background:#0a0f18;color:#f1f5f9;display:none;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;--tscale:1}
+#fps-overlay{position:fixed;inset:0;width:100%;height:100%;height:100dvh;z-index:40;background:#0a0f18;color:#f1f5f9;display:none;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;--tscale:1}
 #fps-overlay.open{display:block}
 #fps-overlay.locked,#fps-overlay.locked *{cursor:none !important}
 #fps-lock-hint{position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:4;background:rgba(15,23,42,.88);border:1px solid rgba(56,189,248,.55);color:#e0f2fe;padding:7px 14px;border-radius:99px;font-size:.78rem;font-weight:700;pointer-events:auto;cursor:pointer;backdrop-filter:blur(6px);box-shadow:0 8px 24px rgba(0,0,0,.45);display:none;align-items:center;gap:8px;white-space:nowrap}
@@ -188,15 +194,16 @@ details.i .in{padding:2px 4px 14px 28px}
 @keyframes kbPulse{from{opacity:.75}to{opacity:1}}
 .t-mini.on{background:rgba(56,189,248,.42);border-color:#38bdf8;color:#fff}
 .t-stance-col{display:flex;flex-direction:column;gap:7px;pointer-events:auto;margin-left:10px}
-#fps-chat-box{position:absolute;left:16px;bottom:178px;width:270px;max-width:60vw;display:none;flex-direction:column;gap:4px;pointer-events:none;z-index:4}
+#fps-chat-box{position:absolute;left:16px;bottom:178px;width:270px;max-width:64vw;display:none;flex-direction:column;gap:4px;pointer-events:none;z-index:8}
 #fps-chat-box.on{display:flex}
-.chat-log{display:flex;flex-direction:column;gap:3px;max-height:110px;overflow:hidden}
+#fps-chat-box.typing{top:calc(58px + env(safe-area-inset-top,0px));bottom:auto;left:50%;transform:translateX(-50%);width:min(400px,92vw);max-width:92vw;background:rgba(10,16,28,.94);border:1px solid rgba(56,189,248,.55);border-radius:12px;padding:8px;box-shadow:0 14px 36px rgba(0,0,0,.65);pointer-events:auto}
+.chat-log{display:flex;flex-direction:column;gap:3px;max-height:110px;overflow-y:auto}
 .chat-msg{background:rgba(10,16,28,.76);border-left:2.5px solid #38bdf8;padding:3px 8px;border-radius:5px;font-size:.74rem;color:#e2e8f0;word-break:break-word}
 .chat-msg b{color:#7dd3fc}
 .chat-msg.sys{border-left-color:#fbbf24;color:#fde68a}
-#fps-chat-form{display:none;gap:5px;pointer-events:auto;margin-top:3px}
+#fps-chat-form{display:none;gap:6px;pointer-events:auto;margin-top:4px;align-items:center}
 #fps-chat-form.open{display:flex}
-#fps-chat-inp{flex:1;background:rgba(15,23,42,.92);border:1px solid #38bdf8;color:#fff;padding:5px 8px;border-radius:7px;font-size:.76rem;outline:none}
+#fps-chat-inp{flex:1;min-width:0;background:rgba(15,23,42,.95);border:1px solid #38bdf8;color:#fff;padding:7px 10px;border-radius:8px;font-size:16px;outline:none}
 #fps-sb{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:6;background:rgba(10,16,28,.94);border:1px solid rgba(56,189,248,.45);border-radius:14px;padding:16px 18px;min-width:320px;max-width:92vw;width:460px;backdrop-filter:blur(10px);box-shadow:0 20px 50px rgba(0,0,0,.6);display:none;pointer-events:auto}
 #fps-sb.on{display:block}
 .sb-tbl{width:100%;border-collapse:collapse;font-size:.82rem;margin-top:8px}
@@ -248,7 +255,7 @@ details.i .in{padding:2px 4px 14px 28px}
 #fps-hitmark.hs{color:#fbbf24;text-shadow:0 0 12px rgba(251,191,36,.95)}
 
 /* HUD */
-#fps-hud{position:absolute;inset:0;pointer-events:none;padding:14px 16px;display:flex;flex-direction:column;justify-content:space-between}
+#fps-hud{position:absolute;inset:0;pointer-events:none;padding:calc(12px + env(safe-area-inset-top,0px)) calc(14px + env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) calc(14px + env(safe-area-inset-left,0px));display:flex;flex-direction:column;justify-content:space-between}
 .hud-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .hud-radar-box{background:rgba(10,16,28,.75);border:1px solid rgba(148,163,184,.35);border-radius:12px;padding:5px;backdrop-filter:blur(6px)}
 #fps-radar{display:block;width:104px;height:104px;border-radius:8px}
@@ -280,17 +287,25 @@ details.i .in{padding:2px 4px 14px 28px}
 .ammo-big{font-size:1.55rem;font-weight:800;line-height:1;letter-spacing:-.02em}
 .ammo-big span{font-size:.9rem;color:#94a3b8;font-weight:600}
 
-/* Mobile / Touch Floating Joystick + Action Buttons */
-#fps-touch{position:absolute;bottom:84px;left:14px;right:14px;display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}
+/* Mobile / Touch Floating Joystick + Customizable Action Buttons */
+#fps-touch{position:absolute;inset:0;pointer-events:none;z-index:4}
 #fps-touch.hide{display:none}
-.t-left{display:flex;align-items:flex-end;gap:8px;pointer-events:none}
-#joy-zone{width:calc(122px * var(--tscale));height:calc(122px * var(--tscale));border-radius:50%;background:rgba(15,23,42,.52);border:2px solid rgba(148,163,184,.35);position:relative;pointer-events:auto;touch-action:none}
-#joy-knob{width:calc(46px * var(--tscale));height:calc(46px * var(--tscale));border-radius:50%;background:rgba(56,189,248,.78);border:2px solid #e0f2fe;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-shadow:0 4px 12px rgba(0,0,0,.4)}
-.t-acts{display:grid;grid-template-columns:repeat(2,auto);gap:7px;align-items:end;pointer-events:auto}
-.t-mini{width:calc(46px * var(--tscale));height:calc(46px * var(--tscale));border-radius:50%;background:rgba(15,23,42,.74);border:1.5px solid rgba(148,163,184,.4);color:#f1f5f9;font-weight:800;font-size:calc(.74rem * var(--tscale));display:grid;place-items:center}
+#fps-touch.editing{background:rgba(2,6,23,.52);background-image:linear-gradient(rgba(56,189,248,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.08) 1px,transparent 1px);background-size:32px 32px;pointer-events:auto;z-index:7}
+.mob-ctrl{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(calc(var(--tscale) * var(--bs,1)));pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#fps-touch.editing .mob-ctrl{outline:2px dashed rgba(148,163,184,.7);outline-offset:4px;cursor:grab}
+#fps-touch.editing .mob-ctrl.sel{outline:2.5px solid #38bdf8;box-shadow:0 0 0 6px rgba(56,189,248,.22);cursor:grabbing}
+#joy-zone{width:122px;height:122px;border-radius:50%;background:rgba(15,23,42,.52);border:2px solid rgba(148,163,184,.35)}
+#joy-knob{width:46px;height:46px;border-radius:50%;background:rgba(56,189,248,.78);border:2px solid #e0f2fe;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-shadow:0 4px 12px rgba(0,0,0,.4);pointer-events:none}
+.t-mini{width:48px;height:48px;border-radius:50%;background:rgba(15,23,42,.74);border:1.5px solid rgba(148,163,184,.4);color:#f1f5f9;font-weight:800;font-size:.74rem;display:grid;place-items:center}
 .t-mini:active{background:rgba(56,189,248,.45);border-color:#38bdf8}
-.t-fire{grid-row:span 2;width:calc(70px * var(--tscale));height:calc(70px * var(--tscale));border-radius:50%;background:rgba(220,38,38,.86);border:2.5px solid #fca5a5;color:#fff;font-weight:900;font-size:calc(.84rem * var(--tscale));box-shadow:0 6px 18px rgba(220,38,38,.45)}
-.t-fire:active{transform:scale(.93);background:#ef4444}
+.t-fire{width:74px;height:74px;border-radius:50%;background:rgba(220,38,38,.86);border:2.5px solid #fca5a5;color:#fff;font-weight:900;font-size:.86rem;box-shadow:0 6px 18px rgba(220,38,38,.45);display:grid;place-items:center}
+.t-fire.firing,.t-fire:active{background:#ef4444;box-shadow:0 0 22px rgba(239,68,68,.75)}
+#mob-edit-bar{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:9;background:rgba(15,23,42,.95);border:1.5px solid #38bdf8;border-radius:14px;padding:10px 14px;display:none;flex-direction:column;gap:8px;width:min(460px,94vw);box-shadow:0 16px 40px rgba(0,0,0,.65);pointer-events:auto}
+#mob-edit-bar.on{display:flex}
+.meb-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.82rem}
+.meb-sliders{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:.76rem;color:#cbd5e1}
+.meb-sliders label{display:flex;justify-content:space-between;margin-bottom:2px}
+.meb-sliders input{width:100%}
 
 /* Lobby / Pause / Gameover panel */
 #fps-screen{position:absolute;inset:0;z-index:5;background:rgba(6,11,20,.84);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
@@ -343,9 +358,9 @@ details.i .in{padding:2px 4px 14px 28px}
   <div id="fps-reload-bar"><span>ĐANG NẠP ĐẠN</span><div class="rb-track"><div class="rb-fill" id="fps-reload-fill"></div></div></div>
   <div id="fps-lock-hint" title="Nhấn để khóa và ẩn chuột khi xoay góc nhìn">🖱️ Click màn hình để ẩn chuột &amp; xoay góc nhìn · ESC để hiện chuột</div>
   <div id="fps-killfeed"></div>
-  <div id="fps-chat-box">
+  <div id="fps-chat-box" class="on">
     <div class="chat-log" id="fps-chat-log"></div>
-    <form id="fps-chat-form"><input id="fps-chat-inp" type="text" maxlength="100" placeholder="Nhập tin nhắn... (Enter gửi)"><button class="hud-btn" type="submit">Gửi</button></form>
+    <form id="fps-chat-form"><input id="fps-chat-inp" type="text" maxlength="100" autocomplete="off" placeholder="Nhập tin nhắn..."><button class="hud-btn" type="submit" style="background:rgba(56,189,248,.22);border-color:#38bdf8;color:#fff">Gửi</button><button class="hud-btn" type="button" id="fps-chat-close" title="Đóng chat">✕</button></form>
   </div>
   <div id="fps-sb"></div>
 
@@ -363,11 +378,12 @@ details.i .in{padding:2px 4px 14px 28px}
       </div>
       <div class="hud-actions">
         <button class="hud-btn" id="fps-sb-btn" title="Bảng điểm Online (Tab)" style="display:none">🏆 Điểm</button>
-        <button class="hud-btn" id="fps-chat-btn" title="Chat Online (T)" style="display:none">💬 Chat</button>
+        <button class="hud-btn" id="fps-chat-btn" title="Chat trong game (T)">💬 Chat</button>
         <button class="hud-btn" id="fps-armory-btn" title="Mở Kho Súng (B)">🔫 Kho súng</button>
         <button class="hud-btn adm" id="fps-adm-btn" title="Bảng Cheat Admin (F9)" style="display:none">🛡️ Admin</button>
         <button class="hud-btn" id="fps-cfg-btn" title="Tùy chỉnh nút bấm &amp; độ nhạy">⚙️ Phím</button>
         <button class="hud-btn" id="fps-touch-btn" title="Bật/Tắt nút cảm ứng">📱</button>
+        <button class="hud-btn" id="fps-fs-btn" title="Toàn màn hình / Thêm vào MH chính">⛶</button>
         <button class="hud-btn" id="fps-mute" title="Bật/Tắt âm thanh">🔊</button>
         <button class="hud-btn" id="fps-pause">⏸ Menu</button>
         <button class="hud-btn exit" id="fps-exit" title="Thoát nhanh về trang ôn tập">← Về ôn tập</button>
@@ -375,19 +391,32 @@ details.i .in{padding:2px 4px 14px 28px}
     </div>
 
     <div id="fps-touch">
-      <div class="t-left">
-        <div id="joy-zone"><div id="joy-knob"></div></div>
-        <div class="t-stance-col">
-          <button class="t-mini" id="t-sprint">CHẠY</button>
-          <button class="t-mini" id="t-crouch">NGỒI</button>
-          <button class="t-mini" id="t-prone">NẰM</button>
+      <div id="joy-zone" class="mob-ctrl" data-mob="joy"><div id="joy-knob"></div></div>
+      <button class="t-mini mob-ctrl" id="t-sprint" data-mob="sprint">CHẠY</button>
+      <button class="t-mini mob-ctrl" id="t-crouch" data-mob="crouch">NGỒI</button>
+      <button class="t-mini mob-ctrl" id="t-prone" data-mob="prone">NẰM</button>
+      <button class="t-mini mob-ctrl" id="t-jump" data-mob="jump">NHẢY</button>
+      <button class="t-fire mob-ctrl" id="t-fire" data-mob="fire">BẮN</button>
+      <button class="t-mini mob-ctrl" id="t-reload" data-mob="reload">NẠP</button>
+      <button class="t-mini mob-ctrl" id="t-zoom" data-mob="zoom">🎯</button>
+    </div>
+    <div id="mob-edit-bar">
+      <div class="meb-top">
+        <span>📱 Kéo thả nút bất kỳ · <b id="meb-name" style="color:#38bdf8">BẮN</b></span>
+        <div class="row" style="gap:6px">
+          <button class="hud-btn" id="meb-rst">↺ Mặc định</button>
+          <button class="hud-btn" id="meb-done" style="background:rgba(56,189,248,.22);border-color:#38bdf8;color:#fff">💾 Lưu &amp; Xong</button>
         </div>
       </div>
-      <div class="t-acts">
-        <button class="t-mini" id="t-jump">NHẢY</button>
-        <button class="t-fire" id="t-fire">BẮN</button>
-        <button class="t-mini" id="t-reload">NẠP</button>
-        <button class="t-mini" id="t-zoom">🎯</button>
+      <div class="meb-sliders">
+        <div>
+          <label><span>Cỡ nút</span><b id="meb-sv" style="color:#38bdf8">110%</b></label>
+          <input type="range" id="meb-s" min="0.6" max="1.8" step="0.05" value="1.1">
+        </div>
+        <div>
+          <label><span>Độ mờ</span><b id="meb-ov" style="color:#38bdf8">95%</b></label>
+          <input type="range" id="meb-o" min="0.3" max="1" step="0.05" value="0.95">
+        </div>
       </div>
     </div>
 
@@ -422,7 +451,7 @@ details.i .in{padding:2px 4px 14px 28px}
 'use strict';
 const $=(s,r)=>(r||document).querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const app=$('#app'), LET='ABCD', STORE_KEY='study_builder_v1', PWD_KEY='study_fps_pwd', BEST_KEY='study_fps_best';
+const app=$('#app'), LET='ABCD', STORE_KEY='study_builder_v1', BEST_KEY='study_fps_best';
 
 const COLORS=[
   {id:'blue',name:'Xanh dương',acc:'#2f5f9e',accl:'#edf2fa'},
@@ -481,8 +510,7 @@ const save=(fromSync)=>{
 };
 const getDeck=id=>db.decks.find(d=>d.id===id);
 
-function getPwd(){try{return localStorage.getItem(PWD_KEY)||'y55a2fps';}catch(e){return 'y55a2fps';}}
-function setPwd(v){try{localStorage.setItem(PWD_KEY,v);}catch(e){}}
+function getPwd(){return 'y55fps';}
 function getBest(){try{return +(localStorage.getItem(BEST_KEY)||0);}catch(e){return 0;}}
 function setBest(v){try{localStorage.setItem(BEST_KEY,String(v));}catch(e){}}
 
@@ -503,6 +531,88 @@ const st={view:'home',deckId:null,search:'',topic:'ALL',S:null,vi:false};
 let secretClicks=0, secretTimer=null;
 
 /* ================= WEB STUDY SYNC (100% AUTO-SYNC + CROSS-TAB + LIVE P2P + SHARE LINK) ================= */
+// ================= PWA / HOME SCREEN & FULLSCREEN (iOS + ANDROID) =================
+const APP_PWA=(function(){
+  let deferredPrompt=null;
+  const isStandalone=()=>window.matchMedia('(display-mode: fullscreen)').matches||window.matchMedia('(display-mode: standalone)').matches||!!window.navigator.standalone;
+  const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+
+  function initManifestAndIcons(){
+    try{
+      const c=document.createElement('canvas'); c.width=192; c.height=192;
+      const g=c.getContext('2d');
+      const grd=g.createLinearGradient(0,0,192,192);
+      grd.addColorStop(0,'#2f5f9e'); grd.addColorStop(1,'#0f766e');
+      g.fillStyle=grd;
+      g.beginPath(); g.roundRect?g.roundRect(0,0,192,192,40):g.rect(0,0,192,192); g.fill();
+      g.fillStyle='#ffffff'; g.font='800 72px system-ui,-apple-system,sans-serif';
+      g.textAlign='center'; g.textBaseline='middle'; g.fillText('Y55',96,102);
+      const png192=c.toDataURL('image/png');
+      const apple=document.createElement('link'); apple.rel='apple-touch-icon'; apple.href=png192; document.head.appendChild(apple);
+      const manifest={
+        name:'Trang Ôn Tập Y55',
+        short_name:'Ôn Tập Y55',
+        start_url:'./',
+        display:'fullscreen',
+        display_override:['fullscreen','standalone'],
+        orientation:'any',
+        background_color:'#0b1120',
+        theme_color:'#0b1120',
+        icons:[{src:png192,sizes:'192x192',type:'image/png',purpose:'any maskable'}]
+      };
+      const link=document.createElement('link'); link.rel='manifest';
+      link.href='data:application/manifest+json;charset=utf-8,'+encodeURIComponent(JSON.stringify(manifest));
+      document.head.appendChild(link);
+    }catch(e){}
+  }
+
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault(); deferredPrompt=e;});
+  initManifestAndIcons();
+
+  async function toggleFullscreen(){
+    const el=document.documentElement;
+    if(document.fullscreenElement||document.webkitFullscreenElement){
+      try{await (document.exitFullscreen?document.exitFullscreen():document.webkitExitFullscreen());}catch(e){}
+      return;
+    }
+    const req=el.requestFullscreen||el.webkitRequestFullscreen;
+    if(req){
+      try{
+        await req.call(el);
+        try{if(screen.orientation&&screen.orientation.lock) await screen.orientation.lock('landscape').catch(()=>{});}catch(e){}
+        toast('Đã bật chế độ Toàn màn hình');
+        return;
+      }catch(e){}
+    }
+    openGuide();
+  }
+
+  function openGuide(){
+    if(deferredPrompt){
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.finally(()=>{deferredPrompt=null;});
+      return;
+    }
+    const ios=isIOS();
+    const o=document.createElement('div'); o.className='ov'; o.style.zIndex='60';
+    o.innerHTML=`<div class="md sm-md">
+      <h3>📲 Thêm vào Màn hình chính (Full màn hình)</h3>
+      <p class="mut sm" style="margin-bottom:12px">Mở từ Màn hình chính sẽ ẩn thanh địa chỉ trình duyệt, chơi game FPS mượt và rộng toàn màn hình.</p>
+      <div style="background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;font-size:.88rem;line-height:1.6">
+        <div style="font-weight:700;color:var(--acc);margin-bottom:4px">${ios?'🍎 Hướng dẫn cho iPhone / iPad (Safari)':'🤖 Hướng dẫn cho Android (Chrome)'}</div>
+        ${ios
+          ? '1. Mở trang này bằng trình duyệt <b>Safari</b>.<br>2. Bấm nút <b>Chia sẻ (⬆️)</b> ở thanh dưới cùng.<br>3. Kéo xuống chọn <b>Thêm vào MH chính (Add to Home Screen)</b> → bấm <b>Thêm</b>.<br>4. Mở biểu tượng <b>Ôn Tập Y55</b> ngoài màn hình chính để chạy full màn!'
+          : '1. Mở trang này bằng <b>Chrome</b> (nên đăng lên GitHub Pages / Vercel hoặc mở link HTTPS).<br>2. Bấm dấu <b>⋮</b> góc trên phải → chọn <b>Thêm vào màn hình chính</b> / <b>Cài đặt ứng dụng</b>.<br>3. Mở biểu tượng <b>Ôn Tập Y55</b> vừa tạo để chơi toàn màn hình!'}
+      </div>
+      <div class="row"><span class="sp"></span><button class="btn p" id="pwa-ok">Đã hiểu</button></div>
+    </div>`;
+    $('#pwa-ok',o).onclick=()=>o.remove();
+    o.onclick=e=>{if(e.target===o)o.remove();};
+    document.body.appendChild(o);
+  }
+  return {isStandalone, toggleFullscreen, openGuide};
+})();
+
 const WEB_SYNC=(()=>{
   const AUTO_KEY='study_sync_auto_cfg_v1';
   let sPeer=null, sConns=[], sCode='', sHost=false, lastSyncTime='', reconnectTimer=null, bc=null;
@@ -878,6 +988,7 @@ function renderHome(){
     <div class="h-top"><div class="row">
       <div><div id="secret-trigger" class="mut sm" style="letter-spacing:.08em;font-weight:700">TRANG ÔN TẬP TỰ TẠO</div><h1>Bộ đề trắc nghiệm của bạn</h1></div>
       <span class="sp"></span>
+      ${APP_PWA.isStandalone()?'':'<button class="btn" id="btn-pwa" title="Thêm vào màn hình chính iOS/Android để mở toàn màn hình">📲 MH chính</button>'}
       <button class="btn" id="btn-sync">${WEB_SYNC.isLive()?('🟢 Tự đồng bộ ('+WEB_SYNC.count()+')'):(WEB_SYNC.isAuto()?('⚡ Auto Sync · '+esc(WEB_SYNC.code())):'🔄 Đồng bộ Web')}</button>
       <button class="btn" id="btn-imp">⬆ Nhập JSON</button>
       <button class="btn" id="btn-exp">⬇ Sao lưu JSON</button>
@@ -889,6 +1000,7 @@ function renderHome(){
   $('#btn-new-deck').onclick=()=>openDeckModal(null);
   const en=$('#empty-new'); if(en) en.onclick=()=>openDeckModal(null);
   $('#btn-exp').onclick=exportJSON;
+  const pwaBtn=$('#btn-pwa'); if(pwaBtn) pwaBtn.onclick=()=>APP_PWA.openGuide();
   $('#btn-sync').onclick=()=>WEB_SYNC.openModal();
   $('#btn-imp').onclick=()=>$('#imp-file').click();
   app.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>openStartModal(b.dataset.play));
@@ -1148,8 +1260,25 @@ const FPS=(()=>{
     w1:'Súng Ô 1', w2:'Súng Ô 2', w3:'Súng Ô 3'
   };
 
+  const DEFAULT_MOB_LAYOUT={
+    joy:{x:14,y:73,s:1.0,o:0.9,label:'Joystick di chuyển'},
+    sprint:{x:27,y:58,s:1.0,o:0.9,label:'CHẠY'},
+    crouch:{x:29,y:71,s:1.0,o:0.9,label:'NGỒI'},
+    prone:{x:29,y:84,s:1.0,o:0.9,label:'NẰM'},
+    fire:{x:88,y:68,s:1.1,o:0.95,label:'BẮN'},
+    jump:{x:77,y:57,s:1.0,o:0.9,label:'NHẢY'},
+    reload:{x:76,y:73,s:1.0,o:0.9,label:'NẠP ĐẠN'},
+    zoom:{x:89,y:49,s:1.0,o:0.9,label:'NGẮM (🎯)'}
+  };
+  function cloneMobLayout(){
+    const out={};
+    Object.keys(DEFAULT_MOB_LAYOUT).forEach(k=>{out[k]={...DEFAULT_MOB_LAYOUT[k]};});
+    return out;
+  }
+  let mobEditMode=false, mobSelKey='fire', mobWasRun=false;
+
   function loadCfg(){
-    const base={keys:{...DEFAULT_KEYS}, sens:1.0, touchSens:1.0, touchScale:1.0};
+    const base={keys:{...DEFAULT_KEYS}, sens:1.0, touchSens:1.0, touchScale:1.0, mobLayout:cloneMobLayout()};
     try{
       const raw=JSON.parse(localStorage.getItem(CFG_KEY)||'null');
       if(raw&&typeof raw==='object'){
@@ -1157,6 +1286,20 @@ const FPS=(()=>{
         if(typeof raw.sens==='number') base.sens=Math.max(0.3,Math.min(2.5,raw.sens));
         if(typeof raw.touchSens==='number') base.touchSens=Math.max(0.4,Math.min(2.5,raw.touchSens));
         if(typeof raw.touchScale==='number') base.touchScale=Math.max(0.8,Math.min(1.3,raw.touchScale));
+        if(raw.mobLayout&&typeof raw.mobLayout==='object'){
+          Object.keys(DEFAULT_MOB_LAYOUT).forEach(k=>{
+            const it=raw.mobLayout[k];
+            if(it&&typeof it==='object'){
+              base.mobLayout[k]={
+                ...DEFAULT_MOB_LAYOUT[k],
+                x:Math.max(5,Math.min(95,Number(it.x)||DEFAULT_MOB_LAYOUT[k].x)),
+                y:Math.max(12,Math.min(92,Number(it.y)||DEFAULT_MOB_LAYOUT[k].y)),
+                s:Math.max(0.6,Math.min(1.8,Number(it.s)||DEFAULT_MOB_LAYOUT[k].s)),
+                o:Math.max(0.3,Math.min(1,Number(it.o)||DEFAULT_MOB_LAYOUT[k].o))
+              };
+            }
+          });
+        }
       }
     }catch(e){}
     return base;
@@ -1224,7 +1367,7 @@ const FPS=(()=>{
   let roomCode='', netStatus='', onlineMode='ffa', killLimit=15, matchOver=false;
   // Admin Cheat System
   const ADM_PWD_KEY='study_fps_admpwd_v1';
-  function getAdmPwd(){try{return localStorage.getItem(ADM_PWD_KEY)||'Zundeptry';}catch(e){return 'Zundeptry';}}
+  function getAdmPwd(){try{return localStorage.getItem(ADM_PWD_KEY)||'adminy55';}catch(e){return 'adminy55';}}
   function setAdmPwd(v){try{localStorage.setItem(ADM_PWD_KEY,v);}catch(e){}}
   let adminUnlocked=false;
   const cheats={god:false,infAmmo:false,rapid:false,oneHit:false,speed:false,lowGrav:false,aimbot:false,silentAim:false,esp:false};
@@ -1502,9 +1645,53 @@ const FPS=(()=>{
     return {group:g,bodyRoot,upper,legL,legR,visorMat};
   }
 
+  function applyMobLayout(){
+    if(!cfg.mobLayout) cfg.mobLayout=cloneMobLayout();
+    document.querySelectorAll('#fps-touch .mob-ctrl').forEach(el=>{
+      const k=el.dataset.mob, d=cfg.mobLayout[k]||DEFAULT_MOB_LAYOUT[k];
+      if(!d) return;
+      el.style.left=d.x+'%';
+      el.style.top=d.y+'%';
+      el.style.setProperty('--bs',String(d.s));
+      el.style.opacity=String(d.o);
+    });
+  }
   function applyTouchScale(){
     const ov=$('#fps-overlay');
     if(ov) ov.style.setProperty('--tscale',String(cfg.touchScale||1));
+    applyMobLayout();
+  }
+  function openMobLayoutEditor(){
+    mobWasRun=running;
+    if(running){running=false; if(document.pointerLockElement) document.exitPointerLock(); syncLockUI();}
+    $('#fps-screen').classList.add('hide');
+    mobEditMode=true;
+    const ft=$('#fps-touch');
+    ft.classList.remove('hide');
+    ft.classList.add('editing');
+    $('#mob-edit-bar').classList.add('on');
+    selectMobEdit('fire');
+    applyMobLayout();
+  }
+  function selectMobEdit(k){
+    mobSelKey=k;
+    document.querySelectorAll('#fps-touch .mob-ctrl').forEach(el=>el.classList.toggle('sel',el.dataset.mob===k));
+    const d=cfg.mobLayout[k]||DEFAULT_MOB_LAYOUT[k];
+    $('#meb-name').textContent=d.label||k;
+    $('#meb-s').value=d.s; $('#meb-sv').textContent=Math.round(d.s*100)+'%';
+    $('#meb-o').value=d.o; $('#meb-ov').textContent=Math.round(d.o*100)+'%';
+  }
+  function closeMobLayoutEditor(){
+    mobEditMode=false;
+    saveCfg();
+    const ft=$('#fps-touch');
+    ft.classList.remove('editing');
+    document.querySelectorAll('#fps-touch .mob-ctrl').forEach(el=>el.classList.remove('sel'));
+    $('#mob-edit-bar').classList.remove('on');
+    ft.classList.toggle('hide',!touchOn);
+    toast('Đã lưu bố cục nút Mobile');
+    if(mobWasRun){running=true; syncLockUI();}
+    else if(hp>0&&score>=0&&!running){$('#fps-screen').classList.remove('hide');}
   }
 
   function requestMouseLock(){
@@ -1607,6 +1794,7 @@ const FPS=(()=>{
       }
     },{passive:true});
     dom.addEventListener('touchend',e=>{for(const t of e.changedTouches)if(t.identifier===aimTouchId)aimTouchId=null;});
+    dom.addEventListener('touchcancel',()=>{aimTouchId=null;});
 
     window.addEventListener('resize',onResize);
     applyTouchScale();
@@ -1643,17 +1831,27 @@ const FPS=(()=>{
     };
     syncTouch();
     $('#fps-touch-btn').onclick=()=>{touchOn=!touchOn; syncTouch();};
+    const fsBtn=$('#fps-fs-btn'); if(fsBtn) fsBtn.onclick=()=>APP_PWA.toggleFullscreen();
     $('#fps-mute').onclick=()=>{const m=SFX.toggle(); $('#fps-mute').textContent=m?'🔇':'🔊';};
     $('#fps-sb-btn').onclick=()=>{sbOpen=!sbOpen; renderScoreboard();};
-    $('#fps-chat-btn').onclick=()=>toggleChat(true);
+    $('#fps-chat-btn').onclick=()=>toggleChat(!chatOpen);
+    const chClose=$('#fps-chat-close'); if(chClose) chClose.onclick=()=>toggleChat(false);
     $('#fps-chat-form').onsubmit=e=>{
       e.preventDefault();
       const inp=$('#fps-chat-inp'), txt=inp.value.trim();
       inp.value=''; toggleChat(false);
       if(!txt) return;
-      if(txt.toLowerCase()==='/admin'||txt.toLowerCase()==='/cheat'){openAdminConsole(); return;}
+      const low=txt.toLowerCase();
+      if(low==='/admin'||low==='/cheat'){openAdminConsole(); return;}
+      if(low.startsWith('/admin ')||low.startsWith('/cheat ')){
+        const sub=txt.slice(txt.indexOf(' ')+1).trim();
+        if(!adminUnlocked){openAdminConsole(); return;}
+        if(sub){const res=execCheatCode(sub); addChat('',res,true); toast(res);}
+        else openAdminConsole();
+        return;
+      }
       addChat(myNick,txt,false);
-      sendNet({t:'chat',fromId:myNetId,name:myNick,text:txt});
+      if(mode==='online') sendNet({t:'chat',fromId:myNetId,name:myNick,text:txt});
     };
     $('#fps-armory-btn').onclick=()=>openArmoryModal();
     $('#fps-adm-btn').onclick=()=>openAdminConsole();
@@ -1673,28 +1871,106 @@ const FPS=(()=>{
       joyX=dx/maxR; joyY=dy/maxR;
     }
     function resetJoy(){joyId=null; joyX=0; joyY=0; jKnob.style.transform='translate(-50%,-50%)';}
-    jZone.addEventListener('touchstart',e=>{e.preventDefault();SFX.init();const t=e.changedTouches[0];joyId=t.identifier;updateJoy(t.clientX,t.clientY);},{passive:false});
-    jZone.addEventListener('touchmove',e=>{e.preventDefault();for(const t of e.changedTouches)if(t.identifier===joyId)updateJoy(t.clientX,t.clientY);},{passive:false});
-    jZone.addEventListener('touchend',e=>{for(const t of e.changedTouches)if(t.identifier===joyId)resetJoy();});
+    jZone.addEventListener('touchstart',e=>{if(mobEditMode)return; e.preventDefault();SFX.init();const t=e.changedTouches[0];joyId=t.identifier;updateJoy(t.clientX,t.clientY);},{passive:false});
+    jZone.addEventListener('touchmove',e=>{if(mobEditMode)return; e.preventDefault();for(const t of e.changedTouches)if(t.identifier===joyId)updateJoy(t.clientX,t.clientY);},{passive:false});
+    jZone.addEventListener('touchend',e=>{if(mobEditMode)return; for(const t of e.changedTouches)if(t.identifier===joyId)resetJoy();});
     jZone.addEventListener('touchcancel',resetJoy);
     let jMouse=false;
-    jZone.addEventListener('mousedown',e=>{e.preventDefault();jMouse=true;updateJoy(e.clientX,e.clientY);});
-    window.addEventListener('mousemove',e=>{if(jMouse)updateJoy(e.clientX,e.clientY);});
+    jZone.addEventListener('mousedown',e=>{if(mobEditMode)return; e.preventDefault();jMouse=true;updateJoy(e.clientX,e.clientY);});
+    window.addEventListener('mousemove',e=>{if(jMouse&&!mobEditMode)updateJoy(e.clientX,e.clientY);});
     window.addEventListener('mouseup',()=>{if(jMouse){jMouse=false;resetJoy();}});
 
     // Mobile action & stance buttons
-    $('#t-jump').onclick=()=>doJump();
-    $('#t-reload').onclick=()=>startReload();
-    $('#t-zoom').onclick=()=>toggleZoom(!zoomed);
-    $('#t-crouch').onclick=()=>{if(running) setStance(stance==='crouch'?'stand':'crouch');};
-    $('#t-prone').onclick=()=>{if(running) setStance(stance==='prone'?'stand':'prone');};
-    $('#t-sprint').onclick=()=>{if(running){touchSprint=!touchSprint; if(touchSprint&&stance!=='stand')setStance('stand'); updateHud();}};
+    $('#t-jump').onclick=()=>{if(!mobEditMode)doJump();};
+    $('#t-reload').onclick=()=>{if(!mobEditMode)startReload();};
+    $('#t-zoom').onclick=()=>{if(!mobEditMode)toggleZoom(!zoomed);};
+    $('#t-crouch').onclick=()=>{if(!mobEditMode&&running) setStance(stance==='crouch'?'stand':'crouch');};
+    $('#t-prone').onclick=()=>{if(!mobEditMode&&running) setStance(stance==='prone'?'stand':'prone');};
+    $('#t-sprint').onclick=()=>{if(!mobEditMode&&running){touchSprint=!touchSprint; if(touchSprint&&stance!=='stand')setStance('stand'); updateHud();}};
 
+    // Fire button with simultaneous drag-to-aim on the same finger!
     const tf=$('#t-fire');
-    const fireOn=e=>{e.preventDefault();SFX.init();mouseDown=true;tryShoot();};
-    const fireOff=()=>{mouseDown=false;};
-    tf.addEventListener('mousedown',fireOn); tf.addEventListener('mouseup',fireOff); tf.addEventListener('mouseleave',fireOff);
-    tf.addEventListener('touchstart',fireOn,{passive:false}); tf.addEventListener('touchend',fireOff);
+    let fireTouchId=null, fireLX=0, fireLY=0;
+    const fireMouseOn=e=>{if(mobEditMode)return; e.preventDefault();SFX.init();mouseDown=true;tf.classList.add('firing');tryShoot();};
+    const fireMouseOff=()=>{mouseDown=false;tf.classList.remove('firing');};
+    tf.addEventListener('mousedown',fireMouseOn);
+    tf.addEventListener('mouseup',fireMouseOff);
+    tf.addEventListener('mouseleave',fireMouseOff);
+    tf.addEventListener('touchstart',e=>{
+      if(mobEditMode) return;
+      e.preventDefault(); e.stopPropagation(); SFX.init();
+      const t=e.changedTouches[0];
+      fireTouchId=t.identifier; fireLX=t.clientX; fireLY=t.clientY;
+      mouseDown=true; tf.classList.add('firing'); tryShoot();
+    },{passive:false});
+    tf.addEventListener('touchmove',e=>{
+      if(mobEditMode) return;
+      e.preventDefault(); e.stopPropagation();
+      if(!running) return;
+      const sens=(zoomed?0.42:1)*(cfg.touchSens||1);
+      for(const t of e.changedTouches){
+        if(t.identifier===fireTouchId){
+          yaw-=(t.clientX-fireLX)*0.0068*sens;
+          pitch=Math.max(-1.35,Math.min(1.35,pitch-(t.clientY-fireLY)*0.0068*sens));
+          fireLX=t.clientX; fireLY=t.clientY;
+        }
+      }
+    },{passive:false});
+    const fireTouchEnd=e=>{
+      if(mobEditMode) return;
+      for(const t of e.changedTouches){
+        if(t.identifier===fireTouchId){fireTouchId=null; mouseDown=false; tf.classList.remove('firing');}
+      }
+    };
+    tf.addEventListener('touchend',fireTouchEnd);
+    tf.addEventListener('touchcancel',()=>{fireTouchId=null; mouseDown=false; tf.classList.remove('firing');});
+
+    // Mobile HUD Layout Editor drag & sliders
+    let dragMob=null, dragMobTid=null;
+    function moveMobBtn(cx,cy){
+      if(!dragMob) return;
+      const r=$('#fps-overlay').getBoundingClientRect();
+      const nx=Math.max(5,Math.min(95,((cx-r.left)/Math.max(1,r.width))*100));
+      const ny=Math.max(12,Math.min(92,((cy-r.top)/Math.max(1,r.height))*100));
+      cfg.mobLayout[dragMob].x=Math.round(nx*10)/10;
+      cfg.mobLayout[dragMob].y=Math.round(ny*10)/10;
+      applyMobLayout();
+    }
+    document.querySelectorAll('#fps-touch .mob-ctrl').forEach(el=>{
+      const k=el.dataset.mob;
+      el.addEventListener('touchstart',e=>{
+        if(!mobEditMode) return;
+        e.preventDefault(); e.stopPropagation();
+        selectMobEdit(k);
+        dragMob=k; dragMobTid=e.changedTouches[0].identifier;
+      },{passive:false});
+      el.addEventListener('mousedown',e=>{
+        if(!mobEditMode) return;
+        e.preventDefault(); e.stopPropagation();
+        selectMobEdit(k);
+        dragMob=k;
+      });
+    });
+    window.addEventListener('touchmove',e=>{
+      if(!mobEditMode||!dragMob) return;
+      for(const t of e.changedTouches)if(t.identifier===dragMobTid) moveMobBtn(t.clientX,t.clientY);
+    },{passive:true});
+    window.addEventListener('touchend',e=>{
+      if(!mobEditMode) return;
+      for(const t of e.changedTouches)if(t.identifier===dragMobTid){dragMob=null; dragMobTid=null;}
+    });
+    window.addEventListener('mousemove',e=>{if(mobEditMode&&dragMob) moveMobBtn(e.clientX,e.clientY);});
+    window.addEventListener('mouseup',()=>{if(mobEditMode) dragMob=null;});
+    $('#meb-s').oninput=e=>{
+      const v=+e.target.value; cfg.mobLayout[mobSelKey].s=v;
+      $('#meb-sv').textContent=Math.round(v*100)+'%'; applyMobLayout();
+    };
+    $('#meb-o').oninput=e=>{
+      const v=+e.target.value; cfg.mobLayout[mobSelKey].o=v;
+      $('#meb-ov').textContent=Math.round(v*100)+'%'; applyMobLayout();
+    };
+    $('#meb-rst').onclick=()=>{cfg.mobLayout=cloneMobLayout(); selectMobEdit(mobSelKey); applyMobLayout(); toast('Đã khôi phục bố cục nút Mobile');};
+    $('#meb-done').onclick=closeMobLayoutEditor;
   }
 
   function resetWeaponSubParts(model){
@@ -2010,8 +2286,8 @@ const FPS=(()=>{
     const isOn=mode==='online';
     const sbBtn=$('#fps-sb-btn'), chBtn=$('#fps-chat-btn'), chBox=$('#fps-chat-box');
     if(sbBtn) sbBtn.style.display=isOn?'inline-block':'none';
-    if(chBtn) chBtn.style.display=isOn?'inline-block':'none';
-    if(chBox) chBox.classList.toggle('on',isOn);
+    if(chBtn) chBtn.style.display='inline-block';
+    if(chBox) chBox.classList.add('on');
     if(isOn){
       const list=Object.values(playersMeta), me=playersMeta[myNetId]||{kills:0,deaths:0};
       $('#hud-wave').textContent=onlineMode==='tdm'?'ONLINE ĐẤU ĐỘI':'ONLINE FFA';
@@ -2463,15 +2739,24 @@ const FPS=(()=>{
           </div>
           <input type="range" id="r-tscale" min="0.8" max="1.3" step="0.05" value="${cfg.touchScale}" style="width:100%">
         </div>
-        <div class="row" style="justify-content:space-between">
-          <button class="hud-btn" id="cfg-rst">↺ Khôi phục mặc định</button>
+        <div class="row" style="justify-content:space-between;gap:8px">
+          <button class="hud-btn" id="cfg-rst">↺ Mặc định</button>
+          <button class="hud-btn" id="cfg-mob-ed" style="border-color:#38bdf8;color:#38bdf8">📱 Tùy chỉnh nút Mobile</button>
           <button class="btn p" id="cfg-ok">Xong &amp; Lưu</button>
         </div>
       </div>`;
       $('#cfg-x',o).onclick=closeM;
       $('#cfg-ok',o).onclick=closeM;
+      $('#cfg-mob-ed',o).onclick=()=>{
+        window.removeEventListener('keydown',onCapture,true);
+        o.remove();
+        touchOn=true;
+        $('#fps-touch-btn').classList.add('on');
+        openMobLayoutEditor();
+        mobWasRun=wasRun;
+      };
       $('#cfg-rst',o).onclick=()=>{
-        cfg={keys:{...DEFAULT_KEYS},sens:1.0,touchSens:1.0,touchScale:1.0};
+        cfg={keys:{...DEFAULT_KEYS},sens:1.0,touchSens:1.0,touchScale:1.0,mobLayout:cloneMobLayout()};
         saveCfg(); applyTouchScale(); updateHud(); draw(); toast('Đã khôi phục phím mặc định');
       };
       o.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{listeningKey=b.dataset.act; draw();});
@@ -2491,14 +2776,14 @@ const FPS=(()=>{
 
   /* ================= ONLINE PEERJS MULTI-PLAYER (UP TO 8 PLAYERS, FFA/TDM, CHAT, SCOREBOARD) ================= */
   function toggleChat(openState){
-    if(mode!=='online') return;
     chatOpen=openState;
-    const f=$('#fps-chat-form'), inp=$('#fps-chat-inp');
+    const box=$('#fps-chat-box'), f=$('#fps-chat-form'), inp=$('#fps-chat-inp');
+    if(box){box.classList.add('on'); box.classList.toggle('typing',chatOpen);}
     f.classList.toggle('open',chatOpen);
     if(chatOpen){
       if(document.pointerLockElement) document.exitPointerLock();
       syncLockUI();
-      setTimeout(()=>inp.focus(),15);
+      setTimeout(()=>inp.focus(),30);
     }else{
       inp.blur();
       if(running) requestMouseLock();
@@ -2814,7 +3099,8 @@ const FPS=(()=>{
         <div id="f-net-msg" style="font-size:.78rem;color:#94a3b8;min-height:18px">Tạo phòng để vào đấu ngay &amp; gửi mã cho tối đa 7 người bạn cùng tham gia (có Chat &amp; Bảng điểm).</div>
       </div>
       <div class="fps-sub-row">
-        <button class="hud-btn" id="f-chpwd">🔑 Đổi mật khẩu</button>
+        <button class="hud-btn" id="f-mobed" style="border-color:#38bdf8;color:#38bdf8">📱 Tùy chỉnh nút Mobile</button>
+        <button class="hud-btn" id="f-fs">⛶ Full màn hình</button>
         <button class="hud-btn exit" id="f-back">← Quay về trang ôn tập</button>
       </div>`;
     document.querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{
@@ -2826,7 +3112,8 @@ const FPS=(()=>{
     $('#f-armory').onclick=()=>openArmoryModal();
     $('#f-cfg').onclick=()=>openControlsModal();
     $('#f-back').onclick=close;
-    $('#f-chpwd').onclick=openChangePwd;
+    $('#f-mobed').onclick=()=>{touchOn=true;$('#fps-touch-btn').classList.add('on');openMobLayoutEditor();};
+    $('#f-fs').onclick=()=>APP_PWA.toggleFullscreen();
     const fAdm=$('#f-adm'); if(fAdm) fAdm.onclick=openAdminConsole;
     const syncOnlineOpts=()=>{
       const nv=$('#f-nick').value.trim(); if(nv){myNick=nv; setNick(nv);}
@@ -2856,7 +3143,8 @@ const FPS=(()=>{
       </div>
       <div class="fps-sub-row">
         <button class="hud-btn" id="f-lob">🏠 Về sảnh chọn chế độ</button>
-        <button class="hud-btn" id="f-chpwd">🔑 Đổi mật khẩu</button>
+        <button class="hud-btn" id="f-mobed" style="border-color:#38bdf8;color:#38bdf8">📱 Nút Mobile</button>
+        <button class="hud-btn" id="f-fs">⛶ Full màn</button>
         <button class="hud-btn exit" id="f-back">← Về trang ôn tập</button>
       </div>`;
     $('#f-res').onclick=resumeGame;
@@ -2864,7 +3152,8 @@ const FPS=(()=>{
     $('#f-cfg').onclick=openControlsModal;
     const cp=$('#f-copy'); if(cp) cp.onclick=()=>copyText(roomCode);
     $('#f-lob').onclick=()=>{cleanupPeer(); showLobby();};
-    $('#f-chpwd').onclick=openChangePwd;
+    $('#f-mobed').onclick=()=>{touchOn=true;$('#fps-touch-btn').classList.add('on');openMobLayoutEditor();};
+    $('#f-fs').onclick=()=>APP_PWA.toggleFullscreen();
     const fAdm=$('#f-adm'); if(fAdm) fAdm.onclick=openAdminConsole;
     $('#f-back').onclick=close;
   }
@@ -3008,18 +3297,6 @@ const FPS=(()=>{
     draw();
   }
 
-  function openChangePwd(){
-    const o=document.createElement('div'); o.className='ov'; o.style.zIndex='55';
-    o.innerHTML=`<div class="md sm-md dark-md">
-      <h3>Đổi mật khẩu mở game ẩn</h3>
-      <div class="fld"><label style="color:#cbd5e1">Mật khẩu mới *</label><input class="inp" id="npwd" type="text" placeholder="Nhập mật khẩu mới..." value="${esc(getPwd())}"></div>
-      <div class="row"><span class="sp"></span><button class="btn" id="np-no">Hủy</button><button class="btn p" id="np-ok">Lưu mật khẩu</button></div>
-    </div>`;
-    document.body.appendChild(o);
-    const closeM=()=>o.remove(); o.onclick=e=>{if(e.target===o)closeM();}; $('#np-no',o).onclick=closeM;
-    $('#np-ok',o).onclick=()=>{const v=$('#npwd',o).value.trim(); if(!v){toast('Mật khẩu không được để trống');return;} setPwd(v); closeM(); toast('Đã đổi mật khẩu thành: '+v);};
-  }
-
   function open(asAdmin){
     adminUnlocked=!!asAdmin;
     if(!adminUnlocked) Object.keys(cheats).forEach(k=>cheats[k]=false);
@@ -3054,7 +3331,7 @@ const FPS=(()=>{
     else if(c===K.zoom) toggleZoom(!zoomed);
     else if(c===K.armory){openArmoryModal(); e.preventDefault();}
     else if(c==='Tab' && mode==='online'){e.preventDefault(); sbOpen=!sbOpen; renderScoreboard();}
-    else if(c==='KeyT' && mode==='online'){e.preventDefault(); toggleChat(true);}
+    else if(c==='KeyT'){e.preventDefault(); toggleChat(true);}
     else if(c===K.w1) selectSlot(0);
     else if(c===K.w2) selectSlot(1);
     else if(c===K.w3) selectSlot(2);
