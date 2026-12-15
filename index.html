@@ -1468,29 +1468,29 @@ function renderHome(){
     <div class="decks">${cards}</div>`;
 
   $('#secret-trigger').onclick=()=>{secretClicks++;clearTimeout(secretTimer);secretTimer=setTimeout(()=>secretClicks=0,1400);if(secretClicks>=5){secretClicks=0;openSecretGate();}};
-  const bnd=$('#btn-new-deck'); if(bnd) bnd.onclick=()=>openDeckModal(null);
-  const en=$('#empty-new'); if(en) en.onclick=()=>openDeckModal(null);
+  const bnd=$('#btn-new-deck'); if(bnd) bnd.onclick=()=>openPassGate('Mở khóa Tạo bộ đề mới',()=>openDeckModal(null));
+  const en=$('#empty-new'); if(en) en.onclick=()=>openPassGate('Mở khóa Tạo bộ đề mới',()=>openDeckModal(null));
   $('#btn-exp').onclick=exportJSON;
   const pwaBtn=$('#btn-pwa'); if(pwaBtn) pwaBtn.onclick=()=>APP_PWA.openGuide();
   $('#btn-sync').onclick=()=>WEB_SYNC.openModal();
   $('#btn-scores').onclick=()=>openPassGate('Xem bảng điểm',renderScoreboard);
   $('#btn-exam-builder').onclick=()=>openPassGate('Mở khóa Tạo đề thi',openExamBuilderModal);
-  $('#btn-imp').onclick=()=>$('#imp-file').click();
+  $('#btn-imp').onclick=()=>openPassGate('Mở khóa Nhập JSON',()=>$('#imp-file').click());
   app.querySelectorAll('[data-run-exam]').forEach(b=>b.onclick=()=>runSavedExam(b.dataset.runExam));
   app.querySelectorAll('[data-del-exam]').forEach(b=>b.onclick=()=>{
     const ex=(db.exams||[]).find(x=>x.id===b.dataset.delExam); if(!ex) return;
-    askConfirm('Xóa đề thi "'+ex.title+'"?','Đề thi này sẽ bị xóa khỏi danh sách.','Xóa đề thi',true,()=>{
+    openPassGate('Mở khóa Xóa đề thi',()=>askConfirm('Xóa đề thi "'+ex.title+'"?','Đề thi này sẽ bị xóa khỏi danh sách.','Xóa đề thi',true,()=>{
       db.exams=(db.exams||[]).filter(x=>x.id!==ex.id);
       db.deletedExams=db.deletedExams||[]; db.deletedExams.push(ex.id);
       save(); toast('Đã xóa đề thi'); renderHome();
-    });
+    }));
   });
   app.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>openStartModal(b.dataset.play));
-  app.querySelectorAll('[data-manage]').forEach(b=>b.onclick=()=>{st.deckId=b.dataset.manage;st.search='';st.topic='ALL';renderManager();});
-  app.querySelectorAll('[data-edit-deck]').forEach(b=>b.onclick=()=>openDeckModal(getDeck(b.dataset.editDeck)));
+  app.querySelectorAll('[data-manage]').forEach(b=>b.onclick=()=>openPassGate('Mở khóa Sửa / Quản lý bộ đề',()=>{st.deckId=b.dataset.manage;st.search='';st.topic='ALL';renderManager();}));
+  app.querySelectorAll('[data-edit-deck]').forEach(b=>b.onclick=()=>openPassGate('Mở khóa Sửa bộ đề',()=>openDeckModal(getDeck(b.dataset.editDeck))));
   app.querySelectorAll('[data-del-deck]').forEach(b=>b.onclick=()=>{
     const d=getDeck(b.dataset.delDeck); if(!d) return;
-    askConfirm('Xóa bộ đề "'+d.name+'"?','Toàn bộ '+d.questions.length+' câu hỏi trong bộ đề này sẽ bị xóa vĩnh viễn.','Xóa bộ đề',true,()=>{db.decks=db.decks.filter(x=>x.id!==d.id);save();toast('Đã xóa bộ đề');renderHome();});
+    openPassGate('Mở khóa Xóa bộ đề',()=>askConfirm('Xóa bộ đề "'+d.name+'"?','Toàn bộ '+d.questions.length+' câu hỏi trong bộ đề này sẽ bị xóa vĩnh viễn.','Xóa bộ đề',true,()=>{db.decks=db.decks.filter(x=>x.id!==d.id);save();toast('Đã xóa bộ đề');renderHome();}));
   });
   app.querySelectorAll('[data-wrong]').forEach(b=>b.onclick=()=>{
     const d=getDeck(b.dataset.wrong); if(!d) return;
@@ -1963,7 +1963,7 @@ function renderResult(){
   S.ids.forEach((id,i)=>{const q=S.Q[id],a=S.ans[id],ra=rightIdx(S,id),k=a===-1?'s':a===ra?'c':'w';if(S.f!=='all'&&S.f!==k)return;const comp=ra===q.a?completed(q):'';
     h+=`<details class="i ${k}"><summary><b>${k==='c'?'✓':k==='w'?'✗':'–'}</b><span><span class="mut">${i+1}.</span> ${esc(q.q).replace(/_{3,}/g,'____')}${qDcTag(q,d)}</span></summary><div class="in"><div class="blk"><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[ra])+'</b>'}</div>${q.vi?`<div>${esc(q.vi)}</div>`:''}</div>${q.e||q.eImg?`<div class="blk"><div class="k">Giải thích</div>${q.e?`<div>${esc(q.e)}</div>`:''}${q.eImg?`<img src="${esc(q.eImg)}" class="exp-img" onclick="openImgZoom(this.src)" alt="Hình ảnh giải thích">`:''}</div>`:''}<ul class="alist">${q.o.map((o,idx)=>`<li class="${idx===ra?'r':idx===a?'x':''}"><span class="m">${idx===ra?'✓':idx===a?'✗':''}</span><span><b>${LET[idx]}.</b> ${esc(o)}</span></li>`).join('')}</ul></div></details>`;});
   h+='</div></div></div>'; app.innerHTML=h;
-  $('#hm').onclick=renderHome; $('#r-mng').onclick=()=>{st.deckId=S.deckId;renderManager();};
+  $('#hm').onclick=renderHome; $('#r-mng').onclick=()=>openPassGate('Mở khóa Sửa bộ đề',()=>{st.deckId=S.deckId;renderManager();});
   $('#r-scores').onclick=()=>openPassGate('Xem bảng điểm',renderScoreboard);
   const rwBtn=$('#rw'); if(rwBtn) rwBtn.onclick=()=>d&&startQuiz(d,shuffle(wr),d.name+' · Làm lại câu sai',S.shuffleOpts,{studentName:S.studentName,scale:S.scale,timeMin:S.timeMin,isExam:S.isExam});
   const raBtn=$('#ra'); if(raBtn) raBtn.onclick=()=>d&&startQuiz(d,shuffle(S.ids),S.title,S.shuffleOpts,{studentName:S.studentName,scale:S.scale,timeMin:S.timeMin,isExam:S.isExam});
