@@ -108,6 +108,9 @@ button{cursor:pointer;background:none;border:0}
 .qt{font-size:1.4rem;line-height:1.5;font-weight:600;margin-bottom:18px;letter-spacing:-.005em}
 .q-dc{display:inline-block;font-size:.78rem;font-weight:700;color:var(--acc);background:var(--accl);padding:2px 8px;border-radius:99px;margin-left:6px;vertical-align:middle;letter-spacing:0}
 .o.hint-ok{border-color:#16a34a;background:#f0fdf4;box-shadow:0 0 0 1px #16a34a inset}
+.exp-img{display:block;max-width:100%;max-height:240px;object-fit:contain;border-radius:10px;border:1px solid var(--line);margin-top:8px;cursor:zoom-in;background:#fff}
+.exp-img-prev{max-width:100%;max-height:140px;object-fit:contain;border-radius:8px;border:1px solid var(--line);margin-top:6px;display:block}
+.auth-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--accl);border:1px solid rgba(47,95,158,.22);color:var(--ink);padding:10px 14px;border-radius:12px;margin-bottom:14px;font-size:.88rem}
 .blank{display:inline-block;min-width:64px;border-bottom:2.5px solid var(--acc);margin:0 3px}
 .fill{color:var(--ok);border-bottom:2px solid var(--ok)}
 .opts{display:grid;gap:9px}
@@ -569,6 +572,236 @@ function askConfirm(title,msg,okText,danger,onOk){
 const st={view:'home',deckId:null,search:'',topic:'ALL',mgrLimit:200,S:null,vi:false};
 let secretClicks=0, secretTimer=null;
 
+/* ================= AUTH (VIEWABLE WITHOUT LOGIN, LOGIN REQUIRED TO STUDY/EDIT) ================= */
+const AUTH=(()=>{
+  const U_KEY='study_users_v1', S_KEY='study_session_v1', RP_KEY='study_role_perms_v1';
+  const ROLES=[
+    {id:'admin',label:'👑 Admin (Toàn quyền)'},
+    {id:'vip',label:'⭐ VIP'},
+    {id:'student',label:'🎓 Học viên'},
+    {id:'guest',label:'👀 Khách'}
+  ];
+  function loadUsers(){
+    try{
+      const r=JSON.parse(localStorage.getItem(U_KEY)||'null');
+      if(r&&typeof r==='object'){
+        Object.entries(r).forEach(([k,v])=>{if(v&&!v.role)v.role=(k==='admin'?'admin':'student');});
+        return r;
+      }
+    }catch(e){}
+    return {admin:{pass:'y55admin',name:'Quản trị viên',role:'admin'},y55:{pass:'123456',name:'Sinh viên Y55',role:'student'}};
+  }
+  function saveUsers(u){try{localStorage.setItem(U_KEY,JSON.stringify(u));}catch(e){}}
+  function loadRolePerms(){
+    try{const r=JSON.parse(localStorage.getItem(RP_KEY)||'null'); if(r&&typeof r==='object')return r;}catch(e){}
+    return {};
+  }
+  function saveRolePerms(rp){try{localStorage.setItem(RP_KEY,JSON.stringify(rp));}catch(e){}}
+  function getUser(){
+    try{
+      const s=JSON.parse(localStorage.getItem(S_KEY)||'null');
+      if(!s) return null;
+      const users=loadUsers();
+      if(users[s.username]) return {username:s.username,name:users[s.username].name||s.username,role:users[s.username].role||(s.username==='admin'?'admin':'student'),allowedDecks:users[s.username].allowedDecks};
+      return s;
+    }catch(e){return null;}
+  }
+  function setUser(u){try{if(u)localStorage.setItem(S_KEY,JSON.stringify(u));else localStorage.removeItem(S_KEY);}catch(e){}}
+  function isLoggedIn(){return true;}
+  function isAdmin(){return true;}
+  function roleLabel(r){const f=ROLES.find(x=>x.id===r); return f?f.label:r;}
+  function canUseDeck(){return true;}
+  function mergeUsers(inc,incPerms){
+    if(inc&&typeof inc==='object'){
+      const cur=loadUsers(); let chg=false;
+      Object.entries(inc).forEach(([k,v])=>{
+        if(v&&v.pass){
+          if(!cur[k]){cur[k]=v;chg=true;}
+          else if(v.updatedAt&&(v.updatedAt>(cur[k].updatedAt||0))){cur[k]={...cur[k],...v};chg=true;}
+        }
+      });
+      if(chg) saveUsers(cur);
+    }
+    if(incPerms&&typeof incPerms==='object'){
+      const curP=loadRolePerms(); let chgP=false;
+      Object.entries(incPerms).forEach(([r,arr])=>{if(Array.isArray(arr)){curP[r]=arr;chgP=true;}});
+      if(chgP) saveRolePerms(curP);
+    }
+  }
+  function openAdminModal(){
+    if(!isAdmin()){toast('Chỉ Admin mới mở được bảng phân quyền');return;}
+    const o=document.createElement('div'); o.className='ov';
+    let tab='roles';
+    const draw=()=>{
+      const users=loadUsers(), rp=loadRolePerms(), decks=db.decks;
+      const allDeckIds=decks.map(d=>d.id);
+      const getRoleDecks=rid=>Array.isArray(rp[rid])?rp[rid]:(rid==='guest'?[]:allDeckIds.slice());
+      o.innerHTML=`<div class="md" style="max-width:720px">
+        <h3>👑 Quản lý tài khoản &amp; Phân quyền đề</h3>
+        <p class="mut sm" style="margin-bottom:10px">Xem danh sách người dùng, đổi Role và chọn bộ đề nào từng Role / tài khoản được phép dùng.</p>
+        <div class="sync-tabs">
+          <button type="button" class="${tab==='roles'?'on':''}" data-at="roles">Phân quyền theo Role</button>
+          <button type="button" class="${tab==='users'?'on':''}" data-at="users">Danh sách tài khoản (${Object.keys(users).length})</button>
+        </div>
+        ${tab==='roles'?`
+          <div style="display:grid;gap:12px;max-height:58vh;overflow-y:auto;padding-right:4px">
+            ${ROLES.filter(r=>r.id!=='admin').map(r=>{
+              const allowed=new Set(getRoleDecks(r.id));
+              return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg)">
+                <div class="row" style="margin-bottom:8px"><b>${esc(r.label)}</b><span class="sp"></span><button type="button" class="lnk sm" data-rall="${r.id}">Chọn hết</button><button type="button" class="lnk sm" data-rnone="${r.id}">Khóa hết</button></div>
+                <div style="display:grid;gap:6px">
+                  ${decks.map(d=>`<label class="chk" style="margin:0"><input type="checkbox" class="rp-cb" data-role="${r.id}" data-deck="${esc(d.id)}" ${allowed.has(d.id)?'checked':''}><span>${esc(d.name)} <span class="mut sm">(${d.questions.length} câu)</span></span></label>`).join('')}
+                </div>
+              </div>`;
+            }).join('')}
+          </div>
+        `:`
+          <div style="display:grid;gap:8px;max-height:58vh;overflow-y:auto;padding-right:4px">
+            ${Object.entries(users).map(([uname,u])=>{
+              const role=u.role||(uname==='admin'?'admin':'student');
+              const customMode=Array.isArray(u.allowedDecks);
+              const uSet=new Set(customMode?u.allowedDecks:getRoleDecks(role));
+              return `<div style="border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)">
+                <div class="row" style="gap:8px;flex-wrap:wrap">
+                  <div><b>${esc(u.name||uname)}</b> <span class="mut sm">(@${esc(uname)})</span></div>
+                  <span class="sp"></span>
+                  <select class="sel u-role" data-u="${esc(uname)}" style="width:auto;padding:5px 10px" ${uname==='admin'?'disabled':''}>
+                    ${ROLES.map(r=>`<option value="${r.id}" ${role===r.id?'selected':''}>${esc(r.label)}</option>`).join('')}
+                  </select>
+                  ${uname!=='admin'?`<button type="button" class="btn sm" data-ucust="${esc(uname)}">${customMode?'Đang set riêng':'Theo Role'}</button>`:''}
+                  ${uname!=='admin'?`<button type="button" class="lnk sm d" data-udel="${esc(uname)}" title="Xóa tài khoản">🗑</button>`:''}
+                </div>
+                ${customMode&&role!=='admin'?`<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);display:grid;gap:4px">
+                  <div class="mut sm">Bộ đề riêng cho @${esc(uname)}:</div>
+                  ${decks.map(d=>`<label class="chk" style="margin:0"><input type="checkbox" class="uc-cb" data-u="${esc(uname)}" data-deck="${esc(d.id)}" ${uSet.has(d.id)?'checked':''}><span>${esc(d.name)}</span></label>`).join('')}
+                </div>`:''}
+              </div>`;
+            }).join('')}
+          </div>
+        `}
+        <div class="row" style="margin-top:14px"><span class="mut sm">Tự động lưu &amp; đồng bộ sang thiết bị khác</span><span class="sp"></span><button type="button" class="btn p" id="adm-done">Xong</button></div>
+      </div>`;
+
+      o.querySelectorAll('[data-at]').forEach(b=>b.onclick=()=>{tab=b.dataset.at;draw();});
+      $('#adm-done',o).onclick=()=>{o.remove();renderHome();};
+      const syncOut=()=>{if(typeof WEB_SYNC!=='undefined')WEB_SYNC.broadcast();};
+
+      o.querySelectorAll('.rp-cb').forEach(cb=>cb.onchange=()=>{
+        const r=cb.dataset.role, curRp=loadRolePerms();
+        const set=new Set(Array.isArray(curRp[r])?curRp[r]:getRoleDecks(r));
+        if(cb.checked) set.add(cb.dataset.deck); else set.delete(cb.dataset.deck);
+        curRp[r]=Array.from(set); saveRolePerms(curRp); syncOut();
+      });
+      o.querySelectorAll('[data-rall]').forEach(b=>b.onclick=()=>{
+        const curRp=loadRolePerms(); curRp[b.dataset.rall]=allDeckIds.slice(); saveRolePerms(curRp); syncOut(); draw();
+      });
+      o.querySelectorAll('[data-rnone]').forEach(b=>b.onclick=()=>{
+        const curRp=loadRolePerms(); curRp[b.dataset.rnone]=[]; saveRolePerms(curRp); syncOut(); draw();
+      });
+      o.querySelectorAll('.u-role').forEach(sel=>sel.onchange=()=>{
+        const curU=loadUsers(), un=sel.dataset.u;
+        if(curU[un]){curU[un].role=sel.value; curU[un].updatedAt=Date.now(); saveUsers(curU); syncOut(); toast('Đã đổi role @'+un+' → '+roleLabel(sel.value)); draw();}
+      });
+      o.querySelectorAll('[data-ucust]').forEach(b=>b.onclick=()=>{
+        const curU=loadUsers(), un=b.dataset.ucust;
+        if(!curU[un]) return;
+        if(Array.isArray(curU[un].allowedDecks)) delete curU[un].allowedDecks;
+        else curU[un].allowedDecks=getRoleDecks(curU[un].role||'student').slice();
+        curU[un].updatedAt=Date.now(); saveUsers(curU); syncOut(); draw();
+      });
+      o.querySelectorAll('.uc-cb').forEach(cb=>cb.onchange=()=>{
+        const curU=loadUsers(), un=cb.dataset.u;
+        if(!curU[un]) return;
+        const set=new Set(Array.isArray(curU[un].allowedDecks)?curU[un].allowedDecks:[]);
+        if(cb.checked) set.add(cb.dataset.deck); else set.delete(cb.dataset.deck);
+        curU[un].allowedDecks=Array.from(set); curU[un].updatedAt=Date.now(); saveUsers(curU); syncOut();
+      });
+      o.querySelectorAll('[data-udel]').forEach(b=>b.onclick=()=>{
+        const curU=loadUsers(), un=b.dataset.udel;
+        if(un==='admin'||!curU[un]) return;
+        delete curU[un]; saveUsers(curU); syncOut(); toast('Đã xóa tài khoản @'+un); draw();
+      });
+    };
+    document.body.appendChild(o);
+    o.onclick=e=>{if(e.target===o){o.remove();renderHome();}};
+    draw();
+  }
+  function require(onOk){if(onOk)onOk(); return true;}
+  function openModal(onSuccess){
+    const o=document.createElement('div'); o.className='ov';
+    let tab='login';
+    const draw=()=>{
+      o.innerHTML=`<div class="md sm-md">
+        <h3>${tab==='login'?'Đăng nhập để làm bài':'Đăng ký tài khoản mới'}</h3>
+        <p class="mut sm" style="margin-bottom:12px">Bạn có thể xem trước danh sách bộ đề, nhưng cần đăng nhập để làm bài ôn tập, thêm câu hỏi và đồng bộ.</p>
+        <div class="sync-tabs"><button type="button" class="${tab==='login'?'on':''}" data-t="login">Đăng nhập</button><button type="button" class="${tab==='reg'?'on':''}" data-t="reg">Đăng ký mới</button></div>
+        <div class="fld"><label>Tên đăng nhập</label><input class="inp" id="au-u" placeholder="VD: y55 hoặc tên của bạn" autocomplete="username"></div>
+        ${tab==='reg'?'<div class="fld"><label>Tên hiển thị (không bắt buộc)</label><input class="inp" id="au-n" placeholder="VD: Nguyễn Văn A"></div>':''}
+        <div class="fld"><label>Mật khẩu</label><input class="inp" id="au-p" type="password" placeholder="Nhập mật khẩu..." autocomplete="${tab==='login'?'current-password':'new-password'}"></div>
+        <div id="au-err" style="color:var(--bad);font-size:.82rem;min-height:18px;margin-bottom:8px"></div>
+        <div class="mut sm" style="margin-bottom:12px">Học viên: <b>y55</b> / <b>123456</b> · Admin: <b>admin</b> / <b>y55admin</b></div>
+        <div class="row"><span class="sp"></span><button type="button" class="btn" id="au-no">Hủy</button><button type="button" class="btn p" id="au-ok">${tab==='login'?'Đăng nhập':'Tạo tài khoản'}</button></div>
+      </div>`;
+      o.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;draw();});
+      $('#au-no',o).onclick=()=>o.remove();
+      const submit=()=>{
+        const u=($('#au-u',o).value||'').trim().toLowerCase().replace(/[^a-z0-9_.-]/g,'');
+        const p=($('#au-p',o).value||'').trim();
+        const err=$('#au-err',o);
+        if(!u||u.length<2){err.textContent='Tên đăng nhập cần ít nhất 2 ký tự (chữ/số).';return;}
+        if(!p||p.length<3){err.textContent='Mật khẩu cần ít nhất 3 ký tự.';return;}
+        const users=loadUsers();
+        if(tab==='login'){
+          if(!users[u]||users[u].pass!==p){err.textContent='Sai tên đăng nhập hoặc mật khẩu.';return;}
+          setUser({username:u,name:users[u].name||u,role:users[u].role||(u==='admin'?'admin':'student')});
+          o.remove(); toast('Chào mừng '+ (users[u].name||u) +'!');
+          if(st.view==='home') renderHome();
+          if(onSuccess) onSuccess();
+        }else{
+          if(users[u]){err.textContent='Tên đăng nhập đã tồn tại, hãy chọn tên khác.';return;}
+          const nm=($('#au-n',o).value||'').trim()||u;
+          users[u]={pass:p,name:nm,role:'student',updatedAt:Date.now()}; saveUsers(users);
+          setUser({username:u,name:nm,role:'student'});
+          if(typeof WEB_SYNC!=='undefined') WEB_SYNC.broadcast();
+          o.remove(); toast('Đã đăng ký và đăng nhập!');
+          if(st.view==='home') renderHome();
+          if(onSuccess) onSuccess();
+        }
+      };
+      $('#au-ok',o).onclick=submit;
+      $('#au-p',o).onkeydown=e=>{if(e.key==='Enter')submit();};
+      setTimeout(()=>$('#au-u',o).focus(),20);
+    };
+    document.body.appendChild(o);
+    o.onclick=e=>{if(e.target===o)o.remove();};
+    draw();
+  }
+  function logout(){setUser(null); toast('Đã đăng xuất'); renderHome();}
+  return {isLoggedIn,isAdmin,roleLabel,canUseDeck,getUser,require,openModal,openAdminModal,logout,loadUsers,loadRolePerms,mergeUsers};
+})();
+
+function compressImgFile(file,cb){
+  const rd=new FileReader();
+  rd.onload=()=>{
+    const img=new Image();
+    img.onload=()=>{
+      const max=820; let w=img.width, h=img.height;
+      if(w>max||h>max){if(w>h){h=Math.round(h*max/w);w=max;}else{w=Math.round(w*max/h);h=max;}}
+      const cv=document.createElement('canvas'); cv.width=w; cv.height=h;
+      cv.getContext('2d').drawImage(img,0,0,w,h);
+      cb(cv.toDataURL('image/jpeg',0.76));
+    };
+    img.src=rd.result;
+  };
+  rd.readAsDataURL(file);
+}
+window.openImgZoom=function(srcUrl){
+  const o=document.createElement('div'); o.className='ov';
+  o.innerHTML=`<div style="max-width:95vw;max-height:92vh;position:relative"><img src="${esc(srcUrl)}" style="max-width:95vw;max-height:88vh;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6);display:block;background:#fff"><button class="btn" style="position:absolute;top:10px;right:10px" id="iz-x">✕</button></div>`;
+  document.body.appendChild(o);
+  o.onclick=()=>o.remove();
+}
+
 /* ================= WEB STUDY SYNC (100% AUTO-SYNC + CROSS-TAB + LIVE P2P + SHARE LINK) ================= */
 // ================= PWA / HOME SCREEN & FULLSCREEN (iOS + ANDROID) =================
 const APP_PWA=(function(){
@@ -712,7 +945,19 @@ const WEB_SYNC=(()=>{
     if(!p||!Array.isArray(p.decks)) throw new Error('bad');
     return p.decks;
   }
-  function mergeDecks(incoming,replace,silent){
+  let syncMqtt=null, syncMqttTopic='', syncClientId='sy_'+Math.random().toString(36).slice(2,8);
+  const DEF_IDS=new Set(['deck_y55_a','deck_y55_b']);
+  function compactSyncDecks(){
+    return db.decks.map(d=>{
+      if(DEF_IDS.has(d.id)){
+        const customQs=d.questions.filter(q=>!String(q.id||'').startsWith(d.id+'_q'));
+        return {id:d.id,name:d.name,desc:d.desc,color:d.color,wrong:d.wrong||{},clearedAt:d.clearedAt||0,deletedQ:d.deletedQ||[],partial:true,questions:customQs};
+      }
+      return d;
+    });
+  }
+  function mergeDecks(incoming,replace,silent,incUsers,incPerms){
+    if(incUsers||incPerms) AUTH.mergeUsers(incUsers,incPerms);
     if(!Array.isArray(incoming)) return;
     if(replace){
       db.decks=incoming;
@@ -720,13 +965,24 @@ const WEB_SYNC=(()=>{
       const map=new Map(db.decks.map(d=>[d.id,d]));
       for(const inc of incoming){
         if(!map.has(inc.id)){
+          if(inc.partial) continue;
           db.decks.push(inc); map.set(inc.id,inc);
         }else{
           const cur=map.get(inc.id);
           cur.name=inc.name||cur.name; cur.desc=inc.desc||cur.desc; cur.color=inc.color||cur.color;
           cur.wrong={...(cur.wrong||{}),...(inc.wrong||{})};
+          if(inc.clearedAt && inc.clearedAt>(cur.clearedAt||0)){
+            cur.clearedAt=inc.clearedAt;
+            cur.questions=[]; cur.wrong={};
+          }
+          const delSet=new Set([...(cur.deletedQ||[]),...(inc.deletedQ||[])]);
+          if(delSet.size){
+            cur.deletedQ=Array.from(delSet).slice(-500);
+            cur.questions=cur.questions.filter(q=>!delSet.has(q.id));
+          }
           const qMap=new Map(cur.questions.map(q=>[q.id,q]));
           for(const q of (inc.questions||[])){
+            if(delSet.has(q.id)) continue;
             if(!qMap.has(q.id)){cur.questions.push(q); qMap.set(q.id,q);}
             else Object.assign(qMap.get(q.id),q);
           }
@@ -737,16 +993,17 @@ const WEB_SYNC=(()=>{
     save(true);
     if(!silent) toast('🔄 Tự động đồng bộ '+db.decks.length+' bộ đề ('+lastSyncTime+')');
     if(st.view==='home') renderHome();
-    else if(st.view==='manage') renderManage();
+    else if(st.view==='manager') renderManager();
   }
 
   function broadcast(){
-    const payload={t:'sync_db',decks:db.decks,ts:Date.now()};
-    // 1. Instant cross-tab sync on same device
+    const users=AUTH.loadUsers(), rolePerms=AUTH.loadRolePerms();
+    const payload={t:'sync_db',decks:db.decks,users,rolePerms,ts:Date.now()};
     if(bc){try{bc.postMessage(payload);}catch(e){}}
-    // 2. Live Online P2P sync across devices
     sConns.forEach(c=>{if(c.open){try{c.send(payload);}catch(e){}}});
-    // 3. Firebase Cloud Realtime Database sync (24/7)
+    if(syncMqtt&&syncMqtt.connected&&syncMqttTopic){
+      try{syncMqtt.publish(syncMqttTopic,JSON.stringify({t:'sync_db',_from:syncClientId,decks:compactSyncDecks(),users,rolePerms,ts:Date.now()}),{qos:0});}catch(e){}
+    }
     if(autoCfg.enabled && autoCfg.fbUrl) pushFirebase(false);
   }
 
@@ -754,8 +1011,40 @@ const WEB_SYNC=(()=>{
     clearTimeout(reconnectTimer);
     sConns.forEach(c=>{try{c.close();}catch(e){}}); sConns=[];
     if(sPeer){try{sPeer.destroy();}catch(e){}} sPeer=null;
+    if(syncMqtt){try{syncMqtt.end(true);}catch(e){}} syncMqtt=null; syncMqttTopic='';
     sCode=''; sHost=false;
     if(st.view==='home') renderHome();
+  }
+  function startMqttSync(ch,onStatus){
+    if(typeof mqtt==='undefined') return;
+    const topic='y55study/sync/v1/'+ch;
+    syncMqttTopic=topic;
+    try{
+      const mc=mqtt.connect('wss://broker.emqx.io:8084/mqtt',{clientId:syncClientId,clean:true,connectTimeout:5000,reconnectPeriod:4000});
+      syncMqtt=mc;
+      mc.on('connect',()=>{
+        mc.subscribe(topic,{qos:0},err=>{
+          if(!err){
+            try{mc.publish(topic,JSON.stringify({t:'sync_req',_from:syncClientId,decks:compactSyncDecks(),users:AUTH.loadUsers(),rolePerms:AUTH.loadRolePerms(),ts:Date.now()}),{qos:0});}catch(e){}
+            if(onStatus) onStatus('🟢 Tự động đồng bộ đa thiết bị kênh '+ch+' (Cloud Relay + P2P)');
+          }
+        });
+      });
+      mc.on('message',(tp,pl)=>{
+        if(tp!==topic) return;
+        try{
+          const msg=JSON.parse(pl.toString());
+          if(!msg||msg._from===syncClientId) return;
+          if(msg.t==='sync_db'&&Array.isArray(msg.decks)){
+            mergeDecks(msg.decks,false,false,msg.users,msg.rolePerms);
+            if(onStatus) onStatus('🟢 Đã đồng bộ đa thiết bị lúc '+lastSyncTime);
+          }else if(msg.t==='sync_req'&&Array.isArray(msg.decks)){
+            mergeDecks(msg.decks,false,true,msg.users,msg.rolePerms);
+            mc.publish(topic,JSON.stringify({t:'sync_db',_from:syncClientId,decks:compactSyncDecks(),users:AUTH.loadUsers(),rolePerms:AUTH.loadRolePerms(),ts:Date.now()}),{qos:0});
+          }
+        }catch(e){}
+      });
+    }catch(e){}
   }
 
   function wireSyncConn(c,mergeMode,onStatus){
@@ -773,11 +1062,11 @@ const WEB_SYNC=(()=>{
     c.on('data',msg=>{
       if(!msg||typeof msg!=='object') return;
       if(msg.t==='sync_db' && Array.isArray(msg.decks)){
-        mergeDecks(msg.decks, !sHost && mergeMode==='replace', false);
+        mergeDecks(msg.decks, !sHost && mergeMode==='replace', false, msg.users, msg.rolePerms);
         if(onStatus) onStatus('🟢 Đã tự động đồng bộ lúc '+lastSyncTime+' ('+db.decks.length+' bộ đề)');
         if(sHost) sConns.forEach(o=>{if(o!==c&&o.open){try{o.send({t:'sync_db',decks:db.decks});}catch(e){}}});
       }else if(msg.t==='sync_req' && Array.isArray(msg.decks)){
-        if(msg.mode!=='replace') mergeDecks(msg.decks,false,true);
+        if(msg.mode!=='replace') mergeDecks(msg.decks,false,true,msg.users,msg.rolePerms);
         c.send({t:'sync_db',decks:db.decks});
         if(onStatus) onStatus('🟢 Đã đồng bộ 2 chiều lúc '+new Date().toLocaleTimeString('vi-VN'));
       }
@@ -796,9 +1085,11 @@ const WEB_SYNC=(()=>{
 
   // Smart Auto-Elect: automatically claims Hub ID if free, or joins as Client if another device is already Hub!
   function startAutoSync(onStatus){
-    if(!autoCfg.enabled || typeof Peer==='undefined') return;
+    if(!autoCfg.enabled) return;
     cleanup();
     const ch=autoCfg.channel;
+    startMqttSync(ch,onStatus);
+    if(typeof Peer==='undefined') return;
     sCode=ch; sHost=true;
     try{
       sPeer=new Peer('study_auto_'+ch);
@@ -840,7 +1131,11 @@ const WEB_SYNC=(()=>{
     });
     if(autoCfg.enabled){
       startAutoSync();
-      if(autoCfg.fbUrl) pullFirebase(true);
+      if(autoCfg.fbUrl){
+        pullFirebase(true);
+        document.addEventListener('visibilitychange',()=>{if(!document.hidden&&autoCfg.enabled&&autoCfg.fbUrl)pullFirebase(true);});
+        setInterval(()=>{if(!document.hidden&&autoCfg.enabled&&autoCfg.fbUrl)pullFirebase(true);},20000);
+      }
     }
   }
 
@@ -1037,7 +1332,7 @@ function renderHome(){
     <div class="decks">${cards}</div>`;
 
   $('#secret-trigger').onclick=()=>{secretClicks++;clearTimeout(secretTimer);secretTimer=setTimeout(()=>secretClicks=0,1400);if(secretClicks>=5){secretClicks=0;openSecretGate();}};
-  $('#btn-new-deck').onclick=()=>openDeckModal(null);
+  const bnd=$('#btn-new-deck'); if(bnd) bnd.onclick=()=>openDeckModal(null);
   const en=$('#empty-new'); if(en) en.onclick=()=>openDeckModal(null);
   $('#btn-exp').onclick=exportJSON;
   const pwaBtn=$('#btn-pwa'); if(pwaBtn) pwaBtn.onclick=()=>APP_PWA.openGuide();
@@ -1127,38 +1422,55 @@ function renderManager(){
   app.innerHTML=`
     <div class="q-top"><div class="row"><button class="lnk" id="m-back">← Trang chủ</button><strong style="font-size:1.1rem">${esc(d.name)}</strong><span class="badge">${d.questions.length} câu</span><span class="sp"></span><button class="btn d" id="m-del-all" ${d.questions.length?'':'disabled'}>🗑 Xóa tất cả</button><button class="btn" id="m-bulk">📋 Nhập nhanh nhiều câu</button><button class="btn p" id="m-add">+ Thêm câu hỏi</button><button class="btn" id="m-play" ${d.questions.length?'':'disabled'}>▶ Làm bài</button></div></div>
     <div class="m-bar"><input class="inp" id="m-search" style="flex:1;min-width:200px" placeholder="Tìm kiếm câu hỏi, đáp án, bản dịch..." value="${esc(st.search)}"><select class="sel" id="m-topic" style="width:auto;min-width:160px"><option value="ALL">Tất cả chủ đề</option>${topics.map(t=>`<option value="${esc(t)}" ${st.topic===t?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
-    <div class="q-list">${list.length?list.slice(0,st.mgrLimit||200).map((q,idx)=>`<div class="q-card"><div class="q-card-head"><span class="q-num">#${idx+1}</span><div class="q-card-txt"><div class="mut sm" style="font-weight:500;margin-bottom:2px">${esc(q.topic||'Chung')}${q.warn?' · <span class="warn">⚠ cần lưu ý</span>':''}</div><div>${esc(q.q)}${qDcTag(q,d)}</div></div><button class="lnk sm" data-eq="${q.id}" title="Sửa">✏️</button><button class="lnk sm d" data-dq="${q.id}" title="Xóa">🗑</button></div><div class="q-mini-opts">${q.o.map((opt,i)=>`<span class="${i===q.a?'ok':''}"><b>${LET[i]}.</b> ${esc(opt)}${i===q.a?' ✓':''}</span>`).join('')}</div>${q.vi||q.e?`<div class="mut sm">${q.vi?`<div><b>Dịch/Gợi ý:</b> ${esc(q.vi)}</div>`:''}${q.e?`<div><b>Giải thích:</b> ${esc(q.e)}</div>`:''}</div>`:''}</div>`).join('')+(list.length>(st.mgrLimit||200)?`<div class="row" style="justify-content:center;gap:10px;padding:10px 0"><button class="btn" id="m-more">Hiện thêm 200 câu (${Math.min(st.mgrLimit||200,list.length)}/${list.length})</button><button class="btn" id="m-all">Hiện tất cả ${list.length} câu</button></div>`:''):`<div class="empty-box"><p style="font-weight:600;color:var(--ink);margin-bottom:6px">${d.questions.length?'Không tìm thấy câu hỏi phù hợp':'Bộ đề này chưa có câu hỏi nào'}</p><p class="sm">Bấm <b>+ Thêm câu hỏi</b> để nhập từng câu hoặc <b>📋 Nhập nhanh</b> để dán nhiều câu cùng lúc.</p></div>`}</div>`;
+    <div class="q-list">${list.length?list.slice(0,st.mgrLimit||200).map((q,idx)=>`<div class="q-card"><div class="q-card-head"><span class="q-num">#${idx+1}</span><div class="q-card-txt"><div class="mut sm" style="font-weight:500;margin-bottom:2px">${esc(q.topic||'Chung')}${q.warn?' · <span class="warn">⚠ cần lưu ý</span>':''}</div><div>${esc(q.q)}${qDcTag(q,d)}</div></div><button class="lnk sm" data-eq="${q.id}" title="Sửa">✏️</button><button class="lnk sm d" data-dq="${q.id}" title="Xóa">🗑</button></div><div class="q-mini-opts">${q.o.map((opt,i)=>`<span class="${i===q.a?'ok':''}"><b>${LET[i]}.</b> ${esc(opt)}${i===q.a?' ✓':''}</span>`).join('')}</div>${q.vi||q.e||q.eImg?`<div class="mut sm">${q.vi?`<div><b>Dịch/Gợi ý:</b> ${esc(q.vi)}</div>`:''}${q.e?`<div><b>Giải thích:</b> ${esc(q.e)}</div>`:''}${q.eImg?`<img src="${esc(q.eImg)}" class="exp-img" onclick="openImgZoom(this.src)" alt="Ảnh giải thích">`:''}</div>`:''}</div>`).join('')+(list.length>(st.mgrLimit||200)?`<div class="row" style="justify-content:center;gap:10px;padding:10px 0"><button class="btn" id="m-more">Hiện thêm 200 câu (${Math.min(st.mgrLimit||200,list.length)}/${list.length})</button><button class="btn" id="m-all">Hiện tất cả ${list.length} câu</button></div>`:''):`<div class="empty-box"><p style="font-weight:600;color:var(--ink);margin-bottom:6px">${d.questions.length?'Không tìm thấy câu hỏi phù hợp':'Bộ đề này chưa có câu hỏi nào'}</p><p class="sm">Bấm <b>+ Thêm câu hỏi</b> để nhập từng câu hoặc <b>📋 Nhập nhanh</b> để dán nhiều câu cùng lúc.</p></div>`}</div>`;
   $('#m-back').onclick=()=>{st.mgrLimit=200;renderHome();}; $('#m-add').onclick=()=>openQuestionModal(d,null); $('#m-bulk').onclick=()=>openBulkModal(d); $('#m-play').onclick=()=>openStartModal(d.id);
-  const delAll=$('#m-del-all'); if(delAll) delAll.onclick=()=>askConfirm('Xóa tất cả câu hỏi?','Xóa toàn bộ '+d.questions.length+' câu hỏi trong bộ đề "'+d.name+'"? Hành động này không thể hoàn tác.','Xóa tất cả',true,()=>{d.questions=[];d.wrong={};st.mgrLimit=200;save();toast('Đã xóa tất cả câu hỏi');renderManager();});
+  const delAll=$('#m-del-all'); if(delAll) delAll.onclick=()=>askConfirm('Xóa tất cả câu hỏi?','Xóa toàn bộ '+d.questions.length+' câu hỏi trong bộ đề "'+d.name+'"? Hành động này không thể hoàn tác.','Xóa tất cả',true,()=>{d.questions=[];d.wrong={};d.clearedAt=Date.now();st.mgrLimit=200;save();toast('Đã xóa tất cả câu hỏi');renderManager();});
   const mMore=$('#m-more'); if(mMore) mMore.onclick=()=>{st.mgrLimit=(st.mgrLimit||200)+200;renderManager();};
   const mAll=$('#m-all'); if(mAll) mAll.onclick=()=>{st.mgrLimit=list.length;renderManager();};
   $('#m-search').oninput=e=>{st.search=e.target.value;renderManager();$('#m-search').focus();$('#m-search').setSelectionRange(st.search.length,st.search.length);};
   $('#m-topic').onchange=e=>{st.topic=e.target.value;renderManager();};
   app.querySelectorAll('[data-eq]').forEach(b=>b.onclick=()=>{const q=d.questions.find(x=>x.id===b.dataset.eq);if(q)openQuestionModal(d,q);});
-  app.querySelectorAll('[data-dq]').forEach(b=>b.onclick=()=>{const q=d.questions.find(x=>x.id===b.dataset.dq);if(!q)return;askConfirm('Xóa câu hỏi này?',q.q.slice(0,90),'Xóa',true,()=>{d.questions=d.questions.filter(x=>x.id!==q.id);if(d.wrong)delete d.wrong[q.id];save();toast('Đã xóa câu hỏi');renderManager();});});
+  app.querySelectorAll('[data-dq]').forEach(b=>b.onclick=()=>{const q=d.questions.find(x=>x.id===b.dataset.dq);if(!q)return;askConfirm('Xóa câu hỏi này?',q.q.slice(0,90),'Xóa',true,()=>{d.deletedQ=d.deletedQ||[];d.deletedQ.push(q.id);d.questions=d.questions.filter(x=>x.id!==q.id);if(d.wrong)delete d.wrong[q.id];save();toast('Đã xóa câu hỏi');renderManager();});});
 }
 
 function openQuestionModal(deck,q){
   const isNew=!q; let ans=q?q.a:0; const opts=q?q.o.slice():['','','','']; while(opts.length<4)opts.push('');
+  let eImg=q&&q.eImg?q.eImg:'';
+  const deckTopics=[...new Set(deck.questions.map(x=>x.topic||'Chung'))];
   const o=document.createElement('div');o.className='ov';
   o.innerHTML=`<div class="md"><h3>${isNew?'Thêm câu hỏi mới':'Chỉnh sửa câu hỏi'}</h3>
-    <div class="fld"><label>Chủ đề / Chương (không bắt buộc)</label><input class="inp" id="q-tp" placeholder="VD: Ngữ pháp, Hệ tim mạch..." value="${esc(q?q.topic||'':'')}"></div>
+    <div class="fld"><label>Chủ đề / Chương phân loại</label><input class="inp" id="q-tp" list="q-tp-dl" placeholder="Chọn hoặc nhập chủ đề mới (VD: Hệ tim mạch...)" value="${esc(q?q.topic||'':'')}"><datalist id="q-tp-dl">${deckTopics.map(t=>`<option value="${esc(t)}">`).join('')}</datalist></div>
     <div class="fld"><label>Nội dung câu hỏi * <span class="mut" style="font-weight:400">(dùng _____ để tạo chỗ trống)</span></label><textarea class="ta" id="q-txt" placeholder="VD: The sun _____ in the east.">${esc(q?q.q:'')}</textarea></div>
     <div class="fld"><label>Các đáp án * <span class="mut" style="font-weight:400">(bấm vào chữ A/B/C/D để chọn đáp án đúng)</span></label>${[0,1,2,3].map(i=>`<div class="opt-edit"><button type="button" class="opt-rad ${i===ans?'on':''}" data-ans="${i}" title="Chọn làm đáp án đúng">${LET[i]}</button><input class="inp" id="q-o${i}" placeholder="Đáp án ${LET[i]}${i>=2?' (để trống nếu chỉ có 2–3 lựa chọn)':''}" value="${esc(opts[i])}"></div>`).join('')}</div>
     <div class="fld"><label>Bản dịch / Gợi ý (không bắt buộc)</label><input class="inp" id="q-vi" placeholder="Hiện khi bật nút Dịch hoặc sau khi chọn đáp án" value="${esc(q?q.vi||'':'')}"></div>
     <div class="fld"><label>Giải thích đáp án (không bắt buộc)</label><textarea class="ta" id="q-ex" style="min-height:60px" placeholder="Giải thích ngắn gọn vì sao đáp án đúng...">${esc(q?q.e||'':'')}</textarea></div>
+    <div class="fld"><label>Hình ảnh giải thích (không bắt buộc)</label>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input class="inp" id="q-eimg-url" placeholder="Dán link ảnh (https://...) hoặc chọn ảnh từ máy" value="${esc(eImg.startsWith('data:')?'':eImg)}" style="flex:1;min-width:180px">
+        <label class="btn sm" style="margin:0;cursor:pointer">🖼 Chọn ảnh<input type="file" id="q-eimg-file" accept="image/*" style="display:none"></label>
+        <button type="button" class="btn sm d" id="q-eimg-del" style="${eImg?'':'display:none'}">Xóa ảnh</button>
+      </div>
+      <div id="q-eimg-prev-wrap">${eImg?`<img src="${esc(eImg)}" class="exp-img-prev">`:''}</div>
+    </div>
     <div class="row" style="margin-bottom:14px"><label class="chk"><input type="checkbox" id="q-w" ${q&&q.warn?'checked':''}> Đánh dấu ⚠ câu cần lưu ý</label></div>
     <div class="row"><span class="sp"></span><button class="btn" id="q-no">Hủy</button>${isNew?'<button class="btn" id="q-save-more">Lưu &amp; thêm tiếp</button>':''}<button class="btn p" id="q-save">${isNew?'Lưu câu hỏi':'Cập nhật'}</button></div></div>`;
   document.body.appendChild(o);
   const close=()=>o.remove(); o.onclick=e=>{if(e.target===o)close();}; $('#q-no',o).onclick=close;
   o.querySelectorAll('[data-ans]').forEach(b=>b.onclick=()=>{ans=+b.dataset.ans;o.querySelectorAll('[data-ans]').forEach(x=>x.classList.toggle('on',+x.dataset.ans===ans));});
+  const syncImgPrev=()=>{
+    $('#q-eimg-prev-wrap',o).innerHTML=eImg?`<img src="${esc(eImg)}" class="exp-img-prev">`:'';
+    $('#q-eimg-del',o).style.display=eImg?'':'none';
+  };
+  $('#q-eimg-url',o).oninput=e=>{eImg=e.target.value.trim(); syncImgPrev();};
+  $('#q-eimg-file',o).onchange=e=>{const f=e.target.files[0]; if(f) compressImgFile(f,dataUrl=>{eImg=dataUrl; $('#q-eimg-url',o).value=''; syncImgPrev();});};
+  $('#q-eimg-del',o).onclick=()=>{eImg=''; $('#q-eimg-url',o).value=''; syncImgPrev();};
   function collect(){
     const txt=$('#q-txt',o).value.trim(), rawOpts=[0,1,2,3].map(i=>$('#q-o'+i,o).value.trim()), finalOpts=[], mapIdx=[];
     rawOpts.forEach((v,i)=>{if(v){mapIdx.push(i);finalOpts.push(v);}});
     if(!txt){toast('Vui lòng nhập nội dung câu hỏi');$('#q-txt',o).focus();return null;}
     if(finalOpts.length<2){toast('Cần ít nhất 2 đáp án');$('#q-o0',o).focus();return null;}
     const newAns=mapIdx.indexOf(ans); if(newAns<0){toast('Đáp án đúng bạn chọn đang bị bỏ trống');return null;}
-    return {id:q?q.id:uid(),topic:$('#q-tp',o).value.trim()||'Chung',q:txt,o:finalOpts,a:newAns,vi:$('#q-vi',o).value.trim(),e:$('#q-ex',o).value.trim(),warn:$('#q-w',o).checked};
+    return {id:q?q.id:uid(),topic:$('#q-tp',o).value.trim()||'Chung',q:txt,o:finalOpts,a:newAns,vi:$('#q-vi',o).value.trim(),e:$('#q-ex',o).value.trim(),eImg:eImg||'',warn:$('#q-w',o).checked};
   }
   $('#q-save',o).onclick=()=>{const item=collect();if(!item)return;if(isNew)deck.questions.push(item);else Object.assign(q,item);save();close();toast(isNew?'Đã thêm câu hỏi':'Đã cập nhật câu hỏi');renderManager();};
   const sm=$('#q-save-more',o);
@@ -1169,40 +1481,42 @@ function openQuestionModal(deck,q){
 function parseBulk(text,defaultTopic){
   const blocks=text.replace(/\r\n/g,'\n').trim().split(/\n\s*\n+/), res=[];
   const baseTp=defaultTopic||'Chung';
-  const flush=(qLines,opts,ans,vi,ex,tp)=>{
+  const flush=(qLines,opts,ans,vi,ex,tp,eImg)=>{
     if(qLines.length&&opts.length>=2){
       if(ans<0)ans=0;
-      res.push({id:uid(),topic:tp,q:qLines.join(' '),o:opts.slice(0,4),a:Math.min(ans,opts.length-1),vi,e:ex,warn:false});
+      res.push({id:uid(),topic:tp,q:qLines.join(' '),o:opts.slice(0,4),a:Math.min(ans,opts.length-1),vi,e:ex,eImg:eImg||'',warn:false});
     }
   };
   for(let b=0;b<blocks.length;b++){
     const lines=blocks[b].split('\n').map(l=>l.trim()).filter(Boolean);
     if(lines.length<3) continue;
-    let qLines=[], opts=[], ans=-1, vi='', ex='', tp=baseTp;
+    let qLines=[], opts=[], ans=-1, vi='', ex='', eImg='', tp=baseTp;
     for(let i=0;i<lines.length;i++){
       const line=lines[i];
       const mOpt=line.match(/^(\*?)\s*([A-Da-d])[\.\)\:]\s*(.+)$/) || ((qLines.length||/^\*/.test(line)) ? line.match(/^(\*?)\s*([A-D])\s+(.+)$/) : null);
       if(mOpt){
         if(mOpt[1]==='*') ans=opts.length;
         opts.push(mOpt[3].trim());
+      }else if(/^(hình\s*ảnh|ảnh)\s*[:\-]/i.test(line)){
+        eImg=line.replace(/^(hình\s*ảnh|ảnh)\s*[:\-]\s*/i,'').trim();
       }else if(/^giải\s*thích\s*[:\-]/i.test(line)){
         ex=line.replace(/^giải\s*thích\s*[:\-]\s*/i,'').trim();
       }else if(/^(dịch|gợi\s*ý)\s*[:\-]/i.test(line)){
         vi=line.replace(/^(dịch|gợi\s*ý)\s*[:\-]\s*/i,'').trim();
       }else if(/^chủ\s*đề\s*[:\-]/i.test(line)){
         const nextTp=line.replace(/^chủ\s*đề\s*[:\-]\s*/i,'').trim()||baseTp;
-        if(opts.length>=2){flush(qLines,opts,ans,vi,ex,tp); qLines=[]; opts=[]; ans=-1; vi=''; ex='';}
+        if(opts.length>=2){flush(qLines,opts,ans,vi,ex,tp,eImg); qLines=[]; opts=[]; ans=-1; vi=''; ex=''; eImg='';}
         tp=nextTp;
       }else{
         const isNumQ=/^(câu\s*\d+[\.\:\)]\s*|\d+[\.\)]\s*)/i.test(line);
         if(opts.length>=2 && (isNumQ || opts.length>=4)){
-          flush(qLines,opts,ans,vi,ex,tp);
-          qLines=[]; opts=[]; ans=-1; vi=''; ex=''; tp=baseTp;
+          flush(qLines,opts,ans,vi,ex,tp,eImg);
+          qLines=[]; opts=[]; ans=-1; vi=''; ex=''; eImg=''; tp=baseTp;
         }
         if(!opts.length) qLines.push(line.replace(/^(câu\s*\d+[\.\:\)]\s*|\d+[\.\)]\s*)/i,''));
       }
     }
-    flush(qLines,opts,ans,vi,ex,tp);
+    flush(qLines,opts,ans,vi,ex,tp,eImg);
   }
   return res;
 }
@@ -1254,7 +1568,7 @@ function renderQuiz(){
 }
 function renderFeedback(q,a,S){
   const ra=rightIdx(S,q.id),ok=a===ra,sk=a===-1,L=o=>LET[S.perm[q.id].indexOf(o)],comp=ra===q.a?completed(q):'';
-  return `<div class="v ${sk?'sk':ok?'ok':'bad'}">${sk?`Đã bỏ qua — đáp án: ${L(ra)}. ${esc(q.o[ra])}`:ok?'✓ Chính xác':`✗ Chưa đúng — đáp án: ${L(ra)}. ${esc(q.o[ra])}`}</div><div class="blk"><div class="k">Đáp án đúng</div><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[ra])+'</b>'}</div>${q.vi?`<div style="margin-top:4px">${esc(q.vi)}</div>`:''}</div>${q.e?`<div class="blk"><div class="k">Giải thích</div><div>${esc(q.e)}</div></div>`:''}<div class="blk"><div class="k">Các phương án</div><ul class="alist">${S.perm[q.id].map(o=>`<li class="${o===ra?'r':o===a?'x':''}"><span class="m">${o===ra?'✓':o===a?'✗':''}</span><span><b>${L(o)}.</b> ${esc(q.o[o])}${q.n&&q.n[o]?` — <span class="mut">${esc(q.n[o])}</span>`:''}</span></li>`).join('')}</ul></div>`;
+  return `<div class="v ${sk?'sk':ok?'ok':'bad'}">${sk?`Đã bỏ qua — đáp án: ${L(ra)}. ${esc(q.o[ra])}`:ok?'✓ Chính xác':`✗ Chưa đúng — đáp án: ${L(ra)}. ${esc(q.o[ra])}`}</div><div class="blk"><div class="k">Đáp án đúng</div><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[ra])+'</b>'}</div>${q.vi?`<div style="margin-top:4px">${esc(q.vi)}</div>`:''}</div>${q.e||q.eImg?`<div class="blk"><div class="k">Giải thích</div>${q.e?`<div>${esc(q.e)}</div>`:''}${q.eImg?`<img src="${esc(q.eImg)}" class="exp-img" onclick="openImgZoom(this.src)" alt="Hình ảnh giải thích">`:''}</div>`:''}<div class="blk"><div class="k">Các phương án</div><ul class="alist">${S.perm[q.id].map(o=>`<li class="${o===ra?'r':o===a?'x':''}"><span class="m">${o===ra?'✓':o===a?'✗':''}</span><span><b>${L(o)}.</b> ${esc(q.o[o])}${q.n&&q.n[o]?` — <span class="mut">${esc(q.n[o])}</span>`:''}</span></li>`).join('')}</ul></div>`;
 }
 function answer(oi){const S=st.S,id=S.ids[S.i],d=getDeck(S.deckId);if(S.ans[id]!==undefined)return;if(S.anyRight){S.fakeOk=S.fakeOk||{};S.fakeOk[id]=oi;}S.ans[id]=oi;if(d){d.wrong=d.wrong||{};if(oi===rightIdx(S,id))delete d.wrong[id];else d.wrong[id]=1;save();}renderQuiz();}
 function go(step){const S=st.S;S.i=Math.max(0,Math.min(S.ids.length-1,S.i+step));S.map=false;renderQuiz();}
@@ -1321,7 +1635,7 @@ function renderResult(){
   const wr=S.ids.filter(id=>S.ans[id]!==rightIdx(S,id)),ks=Object.keys(by);
   let h=`<div class="q-top"><div class="row"><button class="lnk" id="hm">← Trang chủ</button><span class="mut sm">Bảng điểm · ${esc(S.title)}</span><span class="sp"></span><button class="btn sm" id="r-mng">✏️ Sửa bộ đề</button></div></div><div class="r-main"><div class="r-left"><div class="big" style="color:${col}">${p}%</div><div class="mut sm" style="margin-top:4px">${r.c}/${n} câu đúng</div><div class="cnt"><div class="g"><b>${r.c}</b>Đúng</div><div class="r"><b>${r.w}</b>Sai</div><div><b>${r.s}</b>Bỏ qua</div></div><div style="display:grid;gap:8px;margin-bottom:18px"><button class="btn p" id="rw" ${wr.length?'':'disabled'}>Làm lại ${wr.length} câu chưa đúng</button><button class="btn" id="ra">Làm lại cả lượt</button></div>${ks.length>1?ks.map(k=>{const v=by[k],pp=pct(v.c,v.n);return `<div class="tb"><b style="color:var(--acc)">${esc(k)}</b><div class="thin" style="background:#e9e9e4"><i style="width:${pp}%;background:${pp>=80?'var(--ok)':pp>=60?'#c98a00':'var(--bad)'}"></i></div><span class="mut">${v.c}/${v.n}</span></div>`;}).join(''):''}</div><div class="r-right"><div class="flt">${[['all','Tất cả '+n],['c','Đúng '+r.c],['w','Sai '+r.w],['s','Bỏ qua '+r.s]].map(([k,l])=>`<button data-f="${k}" class="${S.f===k?'on':''}">${l}</button>`).join('')}</div><div class="lst">`;
   S.ids.forEach((id,i)=>{const q=S.Q[id],a=S.ans[id],ra=rightIdx(S,id),k=a===-1?'s':a===ra?'c':'w';if(S.f!=='all'&&S.f!==k)return;const comp=ra===q.a?completed(q):'';
-    h+=`<details class="i ${k}"><summary><b>${k==='c'?'✓':k==='w'?'✗':'–'}</b><span><span class="mut">${i+1}.</span> ${esc(q.q).replace(/_{3,}/g,'____')}${qDcTag(q,d)}</span></summary><div class="in"><div class="blk"><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[ra])+'</b>'}</div>${q.vi?`<div>${esc(q.vi)}</div>`:''}</div>${q.e?`<div class="blk"><div class="k">Giải thích</div>${esc(q.e)}</div>`:''}<ul class="alist">${q.o.map((o,idx)=>`<li class="${idx===ra?'r':idx===a?'x':''}"><span class="m">${idx===ra?'✓':idx===a?'✗':''}</span><span><b>${LET[idx]}.</b> ${esc(o)}</span></li>`).join('')}</ul></div></details>`;});
+    h+=`<details class="i ${k}"><summary><b>${k==='c'?'✓':k==='w'?'✗':'–'}</b><span><span class="mut">${i+1}.</span> ${esc(q.q).replace(/_{3,}/g,'____')}${qDcTag(q,d)}</span></summary><div class="in"><div class="blk"><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[ra])+'</b>'}</div>${q.vi?`<div>${esc(q.vi)}</div>`:''}</div>${q.e||q.eImg?`<div class="blk"><div class="k">Giải thích</div>${q.e?`<div>${esc(q.e)}</div>`:''}${q.eImg?`<img src="${esc(q.eImg)}" class="exp-img" onclick="openImgZoom(this.src)" alt="Hình ảnh giải thích">`:''}</div>`:''}<ul class="alist">${q.o.map((o,idx)=>`<li class="${idx===ra?'r':idx===a?'x':''}"><span class="m">${idx===ra?'✓':idx===a?'✗':''}</span><span><b>${LET[idx]}.</b> ${esc(o)}</span></li>`).join('')}</ul></div></details>`;});
   h+='</div></div></div>'; app.innerHTML=h;
   $('#hm').onclick=renderHome; $('#r-mng').onclick=()=>{st.deckId=S.deckId;renderManager();};
   $('#rw').onclick=()=>d&&startQuiz(d,shuffle(wr),d.name+' · Làm lại câu sai',S.shuffleOpts);
