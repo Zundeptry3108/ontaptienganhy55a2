@@ -360,6 +360,7 @@ details.i .in{padding:2px 4px 14px 28px}
   .hud-hp,.hud-weap{min-width:130px;padding:7px 9px}
   .ammo-big{font-size:1.25rem}
 }
+.exam-lock,.exam-lock *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;}.exam-lock{overscroll-behavior:none;touch-action:manipulation;}
 </style>
 </head>
 <body>
@@ -548,9 +549,12 @@ try{
 }catch(e){}
 if(!Array.isArray(db.scores)) db.scores=[];
 if(!Array.isArray(db.exams)) db.exams=[];
+if(!Array.isArray(db.alerts)) db.alerts=[];
 if(!Array.isArray(db.deletedScores)) db.deletedScores=[];
 if(!Array.isArray(db.deletedExams)) db.deletedExams=[];
-const PASS_KEY='study_admin_pass_v1', SNAME_KEY='study_last_student_name_v1';
+const PASS_KEY='study_admin_pass_v1', SNAME_KEY='study_last_student_name_v1', WH_KEY='study_admin_webhook_v1';
+function loadWebhookCfg(){try{return JSON.parse(localStorage.getItem(WH_KEY)||'{}')||{};}catch(e){return {};}}
+function saveWebhookCfg(c){try{localStorage.setItem(WH_KEY,JSON.stringify(c||{}));}catch(e){}}
 function getAdminPass(){try{return localStorage.getItem(PASS_KEY)||'y55admin';}catch(e){return 'y55admin';}}
 function setAdminPass(v){try{localStorage.setItem(PASS_KEY,String(v||'y55admin'));}catch(e){}}
 function getLastStudentName(){try{return localStorage.getItem(SNAME_KEY)||'';}catch(e){return '';}}
@@ -1018,6 +1022,12 @@ const WEB_SYNC=(()=>{
         else if((ex.updatedAt||ex.createdAt||0)>(eMap.get(ex.id).updatedAt||eMap.get(ex.id).createdAt||0)) Object.assign(eMap.get(ex.id),ex);
       });
     }
+    if(Array.isArray(inc.alerts)){
+      const aMap=new Map((db.alerts||[]).map(x=>[x.id,x]));
+      inc.alerts.forEach(al=>{if(al&&al.id&&!aMap.has(al.id)){db.alerts.push(al); aMap.set(al.id,al);}});
+      db.alerts.sort((a,b)=>(b.ts||0)-(a.ts||0));
+      if(db.alerts.length>200) db.alerts=db.alerts.slice(0,200);
+    }
   }
   function mergeDecks(incoming,replace,silent,incUsers,incPerms,extras){
     if(incUsers||incPerms) AUTH.mergeUsers(incUsers,incPerms);
@@ -1100,7 +1110,25 @@ const WEB_SYNC=(()=>{
         try{
           const msg=JSON.parse(pl.toString());
           if(!msg||msg._from===syncClientId) return;
-          if(msg.t==='sync_db'&&Array.isArray(msg.decks)){
+          if(msg.t==='exam_approved'&&msg.scoreId){
+            const loc=(db.scores||[]).find(x=>x.id===msg.scoreId);
+            if(loc){loc.approved=!!msg.approved; loc.approvedAt=msg.ts; save(true);}
+            if(st.S&&st.S.recordedScore&&st.S.recordedScore.id===msg.scoreId){
+              st.S.recordedScore.approved=!!msg.approved;
+              if(st.view==='quiz'&&st.S.done) renderResult();
+            }
+            if(msg.approved) toast('🎉 '+msg.name+' đã được Admin bôi xanh duyệt ĐỖ ('+msg.score+'/'+(msg.scale||10)+')!');
+            if(st.view==='home') renderHome();
+            else if(st.view==='scores') renderScoreboard();
+          }else if(msg.t==='cheat_alert'&&msg.alert){
+            db.alerts=db.alerts||[];
+            if(!db.alerts.some(x=>x.id===msg.alert.id)){
+              db.alerts.unshift(msg.alert);
+              if(db.alerts.length>200) db.alerts=db.alerts.slice(0,200);
+              save(true);
+              if(st.view==='scores'){toast('🚨 '+msg.alert.name+': '+msg.alert.msg); renderScoreboard();}
+            }
+          }else if(msg.t==='sync_db'&&Array.isArray(msg.decks)){
             mergeDecks(msg.decks,false,false,msg.users,msg.rolePerms,msg);
             if(st.view==='scores') renderScoreboard();
             if(onStatus) onStatus('🟢 Đã đồng bộ Live lúc '+lastSyncTime);
@@ -1331,9 +1359,39 @@ const WEB_SYNC=(()=>{
     document.body.appendChild(o);
     draw();
   }
+  function sendWebhook(txt){
+    const wh=loadWebhookCfg();
+    if(wh.discord && /^https:\/\//.test(wh.discord)){
+      fetch(wh.discord,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:txt})}).catch(()=>{});
+    }
+    if(wh.tgToken && wh.tgChat){
+      fetch('https://api.telegram.org/bot'+encodeURIComponent(wh.tgToken)+'/sendMessage',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:wh.tgChat,text:txt})}).catch(()=>{});
+    }
+  }
+  function sendAlert(al){
+    if(!al) return;
+    db.alerts=db.alerts||[]; db.alerts.unshift(al);
+    if(db.alerts.length>200) db.alerts=db.alerts.slice(0,200);
+    save(true);
+    const pkt={t:'cheat_alert',_from:syncClientId,alert:al,ts:Date.now()};
+    if(bc){try{bc.postMessage(pkt);}catch(e){}}
+    sConns.forEach(c=>{if(c.open){try{c.send(pkt);}catch(e){}}});
+    if(syncMqtt&&syncMqtt.connected&&syncMqttTopic){try{syncMqtt.publish(syncMqttTopic,JSON.stringify(pkt),{qos:0});}catch(e){}}
+    sendWebhook(`🚨 [CẢNH BÁO THI] ${al.name} (${al.examTitle})\n• Sự kiện: ${al.msg}\n• Lần vi phạm: ${al.count}/3\n• Lúc: ${new Date(al.ts).toLocaleString('vi-VN')}`);
+  }
+  function sendApproval(sc){
+    if(!sc) return;
+    const pkt={t:'exam_approved',_from:syncClientId,scoreId:sc.id,name:sc.name,examTitle:sc.examTitle||sc.deckName,score:sc.score,scale:sc.scale||10,approved:!!sc.approved,ts:Date.now()};
+    if(bc){try{bc.postMessage(pkt);}catch(e){}}
+    sConns.forEach(c=>{if(c.open){try{c.send(pkt);}catch(e){}}});
+    if(syncMqtt&&syncMqtt.connected&&syncMqttTopic){try{syncMqtt.publish(syncMqttTopic,JSON.stringify(pkt),{qos:0});}catch(e){}}
+    if(sc.approved){
+      sendWebhook(`✅ [ADMIN BÔI XANH · ĐỖ] Thí sinh ${sc.name} đã được Admin đồng ý ĐỖ bài thi "${sc.examTitle||sc.deckName}" (${sc.score}/${sc.scale||10} điểm)!`);
+    }
+  }
   return {
-    openModal,broadcast,checkHashImport,initAuto,
-    isLive:()=>sConns.some(c=>c.open),
+    openModal,broadcast,checkHashImport,initAuto,sendAlert,sendWebhook,sendApproval,
+    isLive:()=>sConns.some(c=>c.open)||!!(syncMqtt&&syncMqtt.connected)||fbOk,
     isAuto:()=>autoCfg.enabled,
     code:()=>autoCfg.channel,
     getFbUrl:()=>autoCfg.fbUrl||'',
@@ -1398,12 +1456,13 @@ function renderHome(){
       <button class="btn" id="btn-exp">⬇ Sao lưu JSON</button>
       <button class="btn p" id="btn-new-deck">+ Tạo bộ đề mới</button>
     </div></div>
+    ${(()=>{const passed=(db.scores||[]).filter(x=>x.approved); return passed.length?`<div class="card" style="margin-bottom:16px;padding:12px 16px;background:#ecfdf5;border:1.5px solid #16a34a"><div class="row" style="gap:8px;flex-wrap:wrap"><b style="color:#166534">🎉 Thí sinh được Admin bôi xanh duyệt ĐỖ (${passed.length}):</b>${passed.slice(0,8).map(x=>`<span class="badge" style="background:#bbf7d0;color:#14532d">✅ ${esc(x.name)} (${x.score}/${x.scale||10})</span>`).join('')}</div></div>`:'';})()}
     ${(db.exams&&db.exams.length)?`<div style="margin-bottom:18px"><div class="row" style="margin-bottom:10px"><h2 style="font-size:1.05rem;margin:0">📝 Đề thi đã tạo (${db.exams.length})</h2><span class="sp"></span></div><div class="decks">${db.exams.map(ex=>{
-      const d=getDeck(ex.deckId);
+      const dks=(Array.isArray(ex.deckIds)&&ex.deckIds.length?ex.deckIds:[ex.deckId]).map(id=>getDeck(id)).filter(d=>d&&d.questions.length);
       return `<div class="dcard" style="--c:#0f766e">
         <div class="row"><span class="badge" style="background:#ccfbf1;color:#0f766e">Đề thi · ${ex.limit||'Tất cả'} câu</span><span class="mut sm">${ex.timeMin?ex.timeMin+' phút':'Không giới hạn'} · Thang ${ex.scale||10}</span><span class="sp"></span><button class="lnk sm d" data-del-exam="${ex.id}" title="Xóa đề thi">🗑</button></div>
-        <div><h2>${esc(ex.title)}</h2><div class="dcard-desc" style="margin-top:4px">Nguồn: ${esc(d?d.name:ex.deckName||'Bộ đề đã xóa')}</div></div>
-        <div class="row" style="gap:8px;margin-top:6px"><button class="dcard-go" style="flex:1;background:#0f766e" data-run-exam="${ex.id}" ${d&&d.questions.length?'':'disabled'}>▶ Vào thi ngay</button></div>
+        <div><h2>${esc(ex.title)}</h2><div class="dcard-desc" style="margin-top:4px">Nguồn: ${esc(ex.deckName||(dks[0]?dks[0].name:'Bộ đề đã xóa'))}</div></div>
+        <div class="row" style="gap:8px;margin-top:6px"><button class="dcard-go" style="flex:1;background:#0f766e" data-run-exam="${ex.id}" ${dks.length?'':'disabled'}>▶ Vào thi ngay</button></div>
       </div>`;
     }).join('')}</div></div>`:''}
     <div class="decks">${cards}</div>`;
@@ -1415,7 +1474,7 @@ function renderHome(){
   const pwaBtn=$('#btn-pwa'); if(pwaBtn) pwaBtn.onclick=()=>APP_PWA.openGuide();
   $('#btn-sync').onclick=()=>WEB_SYNC.openModal();
   $('#btn-scores').onclick=()=>openPassGate('Xem bảng điểm',renderScoreboard);
-  $('#btn-exam-builder').onclick=()=>openExamBuilderModal();
+  $('#btn-exam-builder').onclick=()=>openPassGate('Mở khóa Tạo đề thi',openExamBuilderModal);
   $('#btn-imp').onclick=()=>$('#imp-file').click();
   app.querySelectorAll('[data-run-exam]').forEach(b=>b.onclick=()=>runSavedExam(b.dataset.runExam));
   app.querySelectorAll('[data-del-exam]').forEach(b=>b.onclick=()=>{
@@ -1636,17 +1695,145 @@ function openBulkModal(deck){
 }
 
 let quizTimer=null;
-function stopQuizTimer(){if(quizTimer){clearInterval(quizTimer);quizTimer=null;}}
+function stopQuizTimer(){if(quizTimer){clearInterval(quizTimer);quizTimer=null;} if(typeof ANTI_CHEAT!=='undefined') ANTI_CHEAT.stop();}
 function fmtSec(sec){const s=Math.max(0,Math.floor(sec)),m=Math.floor(s/60),r=s%60;return String(m).padStart(2,'0')+':'+String(r).padStart(2,'0');}
+const ANTI_CHEAT=(()=>{
+  let active=false, lastHit=0, warnOv=null, resizeTimer=null, baseArea=0, awayAt=0;
+  const MAX_WARN=3;
+  const envTag=()=>APP_PWA.isStandalone()?'Màn hình chính (PWA)':'Trình duyệt Web';
+  function hit(type,msg,countAsViolation){
+    const S=st.S; if(!active||!S||S.done||st.view!=='quiz') return;
+    const now=Date.now();
+    if(countAsViolation && now-lastHit<1200) return;
+    if(countAsViolation) lastHit=now;
+    S.cheatLogs=S.cheatLogs||[];
+    if(countAsViolation) S.cheatCount=(S.cheatCount||0)+1;
+    const cnt=S.cheatCount||0;
+    const fullMsg=msg+' ['+envTag()+']';
+    S.cheatLogs.push({type,msg:fullMsg,ts:now});
+    WEB_SYNC.sendAlert({id:uid(),name:S.studentName||'Thí sinh',examTitle:S.title,type,msg:fullMsg,count:cnt,ts:now});
+    const b=$('#q-ac-badge'); if(b) b.textContent=`🛡️ Vi phạm: ${cnt}/${MAX_WARN}`;
+    if(!countAsViolation){toast('🚫 '+msg); return;}
+    if(cnt>=MAX_WARN){
+      S.autoReason='Tự động thu bài do vi phạm chống gian lận '+cnt+'/'+MAX_WARN+' lần ('+fullMsg+')';
+      if(warnOv){warnOv.remove(); warnOv=null;}
+      toast('🚨 Vi phạm '+cnt+'/'+MAX_WARN+' lần! Hệ thống tự động thu bài.');
+      doFinish();
+      return;
+    }
+    if(warnOv) warnOv.remove();
+    warnOv=document.createElement('div'); warnOv.className='ov';
+    warnOv.innerHTML=`<div class="md sm-md" style="border:2px solid var(--bad)">
+      <h3 style="color:var(--bad)">🚨 CẢNH BÁO GIAN LẬN (${cnt}/${MAX_WARN})</h3>
+      <p style="margin-bottom:10px">Hệ thống phát hiện: <b>${esc(fullMsg)}</b>.</p>
+      <p class="mut sm" style="margin-bottom:16px">Thông báo đã được gửi về Admin. Nếu vi phạm đủ <b>${MAX_WARN} lần</b>, bài thi sẽ tự động nộp ngay lập tức!</p>
+      <div class="row"><span class="sp"></span><button class="btn p" id="ac-ok">Tôi đã hiểu, quay lại thi</button></div>
+    </div>`;
+    document.body.appendChild(warnOv);
+    $('#ac-ok',warnOv).onclick=()=>{if(warnOv){warnOv.remove();warnOv=null;} try{document.documentElement.requestFullscreen?.().catch(()=>{});}catch(e){}};
+  }
+  const onVis=()=>{
+    if(document.hidden){
+      awayAt=Date.now();
+      hit('tab','Chuyển tab, ẩn ứng dụng hoặc thoát ra màn hình chính',true);
+    }else if(awayAt){
+      awayAt=0;
+    }
+  };
+  const onPageHide=()=>{
+    awayAt=Date.now();
+    hit('leave','Thoát khỏi ứng dụng / chuyển sang ứng dụng khác',true);
+  };
+  const onBlur=()=>{
+    awayAt=Date.now();
+    hit('blur','Rời khỏi cửa sổ thi (mở thông báo / đa nhiệm)',true);
+  };
+  const onFocus=()=>{
+    if(awayAt && Date.now()-awayAt>800){
+      hit('away','Quay lại sau khi rời ứng dụng thi',true);
+    }
+    awayAt=0;
+  };
+  const onFs=()=>{if(!document.fullscreenElement && active) hit('fs','Thoát chế độ toàn màn hình',true);};
+  const onResize=()=>{
+    if(!active) return;
+    clearTimeout(resizeTimer);
+    resizeTimer=setTimeout(()=>{
+      if(!active) return;
+      const w=window.innerWidth, h=window.innerHeight, area=w*h;
+      const scrArea=(screen.availWidth||w)*(screen.availHeight||h);
+      if((baseArea>0 && area<baseArea*0.66) || (scrArea>0 && area<scrArea*0.62)){
+        hit('split','Mở chia đôi màn hình hoặc cửa sổ nổi trên điện thoại',true);
+      }
+    },260);
+  };
+  const onCtx=e=>{if(active){e.preventDefault(); hit('ctx','Nhấn giữ / chuột phải trong lúc thi',false);}};
+  const onCopy=e=>{if(active){e.preventDefault(); hit('copy','Thử sao chép nội dung đề thi',false);}};
+  const onSelect=e=>{if(active) e.preventDefault();};
+  const onBeforeUnload=e=>{if(active&&st.S&&!st.S.done){e.preventDefault(); e.returnValue='';}};
+  const onKey=e=>{
+    if(!active) return;
+    const k=(e.key||'').toLowerCase();
+    if(e.key==='F12' || e.key==='PrintScreen' || (e.ctrlKey&&e.shiftKey&&(k==='i'||k==='j'||k==='c')) || (e.ctrlKey&&(k==='u'||k==='s'||k==='c'))){
+      e.preventDefault(); hit('key','Dùng phím tắt / chụp màn hình bị cấm ('+e.key+')',false);
+    }
+  };
+  function start(S){
+    stop();
+    active=true; lastHit=Date.now(); awayAt=0;
+    baseArea=window.innerWidth*window.innerHeight;
+    document.body.classList.add('exam-lock');
+    document.addEventListener('visibilitychange',onVis);
+    window.addEventListener('pagehide',onPageHide);
+    window.addEventListener('blur',onBlur);
+    window.addEventListener('focus',onFocus);
+    window.addEventListener('resize',onResize);
+    window.addEventListener('beforeunload',onBeforeUnload);
+    document.addEventListener('fullscreenchange',onFs);
+    document.addEventListener('contextmenu',onCtx);
+    document.addEventListener('selectstart',onSelect);
+    document.addEventListener('dragstart',onSelect);
+    document.addEventListener('copy',onCopy);
+    document.addEventListener('cut',onCopy);
+    document.addEventListener('keydown',onKey,true);
+    try{document.documentElement.requestFullscreen?.().catch(()=>{});}catch(e){}
+  }
+  function stop(){
+    active=false; clearTimeout(resizeTimer); awayAt=0;
+    document.body.classList.remove('exam-lock');
+    if(warnOv){warnOv.remove(); warnOv=null;}
+    document.removeEventListener('visibilitychange',onVis);
+    window.removeEventListener('pagehide',onPageHide);
+    window.removeEventListener('blur',onBlur);
+    window.removeEventListener('focus',onFocus);
+    window.removeEventListener('resize',onResize);
+    window.removeEventListener('beforeunload',onBeforeUnload);
+    document.removeEventListener('fullscreenchange',onFs);
+    document.removeEventListener('contextmenu',onCtx);
+    document.removeEventListener('selectstart',onSelect);
+    document.removeEventListener('dragstart',onSelect);
+    document.removeEventListener('copy',onCopy);
+    document.removeEventListener('cut',onCopy);
+    document.removeEventListener('keydown',onKey,true);
+    if(document.fullscreenElement){try{document.exitFullscreen?.().catch(()=>{});}catch(e){}}
+  }
+  return {start,stop};
+})();
 function startQuiz(deck,ids,title,shuffleOpts,opts){
   if(!ids.length)return;
   stopQuizTimer();
   const o=opts||{};
-  st.view='quiz'; st.deckId=deck.id; applyTheme(deck.color); document.title='Làm bài · '+deck.name;
-  const Q={}; deck.questions.forEach(q=>Q[q.id]=q);
-  const perm={}; ids.forEach(id=>{const idx=[...Array(Q[id].o.length).keys()];perm[id]=shuffleOpts?shuffle(idx):idx;});
+  const decksList=Array.isArray(o.decks)&&o.decks.length?o.decks:[deck];
+  st.view='quiz'; st.deckId=deck.id; applyTheme(deck.color); document.title=(o.isExam?'Thi · ':'Làm bài · ')+(o.isExam?title:deck.name);
+  if(o.isExam) st.vi=false;
+  const Q={}, qDeckId={};
+  decksList.forEach(dk=>(dk.questions||[]).forEach(q=>{Q[q.id]=q; qDeckId[q.id]=dk.id;}));
+  const perm={}; ids.forEach(id=>{if(!Q[id])return; const idx=[...Array(Q[id].o.length).keys()];perm[id]=shuffleOpts?shuffle(idx):idx;});
+  ids=ids.filter(id=>!!Q[id]);
+  if(!ids.length)return;
   const timeMin=+(o.timeMin||0), scale=+(o.scale||10)||10;
-  st.S={deckId:deck.id,Q,ids,title,shuffleOpts,studentName:(o.studentName||getLastStudentName()||'Thí sinh').trim(),scale,timeMin,isExam:!!o.isExam,startedAt:Date.now(),deadline:timeMin>0?(Date.now()+timeMin*60000):0,i:0,ans:{},perm,map:false,done:false,f:'all',scoreSaved:false};
+  st.S={deckId:deck.id,qDeckId,examId:o.examId||'',Q,ids,title,shuffleOpts,studentName:(o.studentName||getLastStudentName()||'Thí sinh').trim(),scale,timeMin,isExam:!!o.isExam,antiCheat:o.antiCheat!==false,cheatCount:0,cheatLogs:[],autoReason:'',startedAt:Date.now(),deadline:timeMin>0?(Date.now()+timeMin*60000):0,i:0,ans:{},perm,map:false,done:false,f:'all',scoreSaved:false};
+  if(st.S.isExam && st.S.antiCheat) ANTI_CHEAT.start(st.S);
   if(timeMin>0){
     quizTimer=setInterval(()=>{
       if(!st.S||st.S.done||st.view!=='quiz'){stopQuizTimer();return;}
@@ -1667,19 +1854,23 @@ function recordQuizScore(S){
   const score=n?+((r.c/n)*scale).toFixed(2):0;
   const d=getDeck(S.deckId);
   const dur=Math.max(1,Math.round((Date.now()-(S.startedAt||Date.now()))/1000));
-  const rec={id:uid(),name:S.studentName||'Thí sinh',deckId:S.deckId,deckName:d?d.name:'',examTitle:S.title,correct:r.c,total:n,score,scale,durationSec:dur,mode:S.isExam?'exam':'quiz',note:'',ts:Date.now(),updatedAt:Date.now()};
+  const rec={id:uid(),examId:S.examId||'',name:S.studentName||'Thí sinh',deckId:S.deckId,deckName:d?d.name:'',examTitle:S.title,correct:r.c,total:n,score,scale,durationSec:dur,mode:S.isExam?'exam':'quiz',cheatCount:S.cheatCount||0,cheatLogs:S.cheatLogs||[],autoReason:S.autoReason||'',note:S.autoReason||'',ts:Date.now(),updatedAt:Date.now()};
   db.scores=db.scores||[];
   db.scores.unshift(rec);
   S.recordedScore=rec;
   save();
+  if(S.isExam && typeof WEB_SYNC!=='undefined'){
+    WEB_SYNC.sendWebhook(`📝 [NỘP BÀI THI] ${rec.name} · ${rec.examTitle}\n• Điểm: ${rec.score}/${rec.scale} (${rec.correct}/${rec.total} câu)\n• Vi phạm: ${rec.cheatCount||0}/3${rec.autoReason?' ('+rec.autoReason+')':''}\n• Trạng thái: Chờ Admin bôi xanh duyệt đỗ`);
+  }
   return rec;
 }
 function renderQuiz(){
   const S=st.S,id=S.ids[S.i],q=S.Q[id],a=S.ans[id],x=stats(S),ans=a!==undefined,last=S.i===S.ids.length-1;
   const leftSec=S.deadline?Math.max(0,Math.ceil((S.deadline-Date.now())/1000)):0;
-  let h=`<div class="q-top"><div class="row"><button class="lnk" id="ex">← Thoát</button><span class="mut sm">${esc(S.studentName||'Thí sinh')} · ${esc(S.title)}</span><span class="sp"></span>${S.deadline?`<span class="badge" id="q-timer" style="background:#fef3c7;color:#92400e">⏱ ${fmtSec(leftSec)}</span>`:''}<b id="q-cheat-trigger" style="cursor:pointer;user-select:none" title="Chạm 3 lần để mở Cheat Code">${S.i+1}<span class="mut">/${S.ids.length}</span></b><span class="sm"><span style="color:var(--ok)">✓${x.c}</span> <span style="color:var(--bad)">✗${x.w}</span>${x.s?' ⏭'+x.s:''}</span><button class="btn ${st.vi?'on':''}" id="tv" style="padding:5px 11px">🌐 Dịch</button><button class="lnk" id="mp">Bản đồ</button><button class="btn p" id="fin" style="padding:5px 13px">Nộp bài</button></div><div class="thin" style="margin-top:9px"><i style="width:${pct(S.i+1,S.ids.length)}%"></i></div>`;
+  let h=`<div class="q-top"><div class="row"><button class="lnk" id="ex">← Thoát</button><span class="mut sm">${esc(S.studentName||'Thí sinh')} · ${esc(S.title)}</span><span class="sp"></span>${S.isExam&&S.antiCheat?`<span class="badge" id="q-ac-badge" style="background:#fee2e2;color:#b91c1c">🛡️ Vi phạm: ${S.cheatCount||0}/3</span>`:''}${S.deadline?`<span class="badge" id="q-timer" style="background:#fef3c7;color:#92400e">⏱ ${fmtSec(leftSec)}</span>`:''}<b id="q-cheat-trigger" style="cursor:pointer;user-select:none" ${S.isExam?'':'title="Chạm 3 lần để mở Cheat Code"'}>${S.i+1}<span class="mut">/${S.ids.length}</span></b><span class="sm"><span style="color:var(--ok)">✓${x.c}</span> <span style="color:var(--bad)">✗${x.w}</span>${x.s?' ⏭'+x.s:''}</span>${S.isExam?'':`<button class="btn ${st.vi?'on':''}" id="tv" style="padding:5px 11px">🌐 Dịch</button>`}<button class="lnk" id="mp">Bản đồ</button><button class="btn p" id="fin" style="padding:5px 13px">Nộp bài</button></div><div class="thin" style="margin-top:9px"><i style="width:${pct(S.i+1,S.ids.length)}%"></i></div>`;
   if(S.map) h+=`<div class="pop" id="pop">${S.ids.map((z,i)=>{const v=S.ans[z],c=v===undefined?'':v===-1?'s':v===rightIdx(S,z)?'c':'w';return `<button class="${c} ${i===S.i?'cur':''}" data-j="${i}">${i+1}</button>`;}).join('')}</div>`;
-  h+=`</div><div class="q-main"><div class="q-left"><div class="meta">${esc(q.topic||'Chung')}${q.warn?' · <span class="w">⚠ cần lưu ý</span>':''}</div><div class="qt">${qH(q.q)}${qDcTag(q,getDeck(S.deckId))}</div>${st.vi&&q.vi?`<div class="qv">${esc(q.vi)}</div>`:''}<div class="opts">`;
+  const qDk=getDeck((S.qDeckId&&S.qDeckId[id])||S.deckId);
+  h+=`</div><div class="q-main"><div class="q-left"><div class="meta">${esc(q.topic||'Chung')}${!S.isExam&&q.warn?' · <span class="w">⚠ cần lưu ý</span>':''}</div><div class="qt">${qH(q.q)}${S.isExam?'':qDcTag(q,qDk)}</div>${!S.isExam&&st.vi&&q.vi?`<div class="qv">${esc(q.vi)}</div>`:''}<div class="opts">`;
   const ra=rightIdx(S,id);
   S.perm[id].forEach((oi,p)=>{let c='',mk='';if(ans){if(oi===ra){c='r';mk='✓';}else if(a===oi){c='x';mk='✗';}}else if(S.hint&&oi===q.a){c='hint-ok';mk='★';}h+=`<button class="o ${c}" data-o="${oi}" ${ans?'disabled':''}><span class="l">${LET[p]}</span><span class="t">${esc(q.o[oi])}</span><b>${mk}</b></button>`;});
   h+=`</div></div><div class="q-right">${ans?renderFeedback(q,a,S):'<div class="empty">Chọn một đáp án để xem<br>kết quả và giải thích chi tiết</div>'}</div></div><div class="q-nav"><button class="btn" id="pv" ${S.i?'':'disabled'}>‹ Trước</button><span class="sp"></span><span class="mut sm">A–D / 1–4 chọn · ←→ chuyển câu</span><span class="sp"></span>${ans?'':'<button class="btn" id="sk">Bỏ qua</button>'}<button class="btn p" id="nx">${last?'Xem kết quả':'Tiếp ›'}</button></div>`;
@@ -1687,17 +1878,17 @@ function renderQuiz(){
   app.querySelectorAll('.o').forEach(b=>b.onclick=()=>answer(+b.dataset.o));
   $('#nx').onclick=()=>last?finishQuiz():go(1); $('#pv').onclick=()=>go(-1);
   const sk=$('#sk'); if(sk) sk.onclick=()=>{if(S.ans[id]===undefined)S.ans[id]=-1; last?renderQuiz():go(1);};
-  $('#tv').onclick=()=>{st.vi=!st.vi;renderQuiz();}; $('#mp').onclick=()=>{S.map=!S.map;renderQuiz();};
+  const tv=$('#tv'); if(tv) tv.onclick=()=>{st.vi=!st.vi;renderQuiz();}; $('#mp').onclick=()=>{S.map=!S.map;renderQuiz();};
   app.querySelectorAll('#pop button').forEach(b=>b.onclick=()=>{S.i=+b.dataset.j;S.map=false;renderQuiz();});
   $('#ex').onclick=()=>{if(Object.keys(S.ans).length)askConfirm('Thoát lượt làm bài?','Tiến độ lượt này chưa nộp sẽ không được lưu lại.','Thoát',false,()=>{stopQuizTimer();renderHome();});else{stopQuizTimer();renderHome();}};
   $('#fin').onclick=finishQuiz;
-  {let qTaps=0,qTimer=null;const qt=$('#q-cheat-trigger');if(qt)qt.onclick=()=>{qTaps++;clearTimeout(qTimer);qTimer=setTimeout(()=>qTaps=0,1100);if(qTaps>=3){qTaps=0;openQuizCheat();}};}
+  {let qTaps=0,qTimer=null;const qt=$('#q-cheat-trigger');if(qt&&!S.isExam)qt.onclick=()=>{qTaps++;clearTimeout(qTimer);qTimer=setTimeout(()=>qTaps=0,1100);if(qTaps>=3){qTaps=0;openQuizCheat();}};}
 }
 function renderFeedback(q,a,S){
   const ra=rightIdx(S,q.id),ok=a===ra,sk=a===-1,L=o=>LET[S.perm[q.id].indexOf(o)],comp=ra===q.a?completed(q):'';
   return `<div class="v ${sk?'sk':ok?'ok':'bad'}">${sk?`Đã bỏ qua — đáp án: ${L(ra)}. ${esc(q.o[ra])}`:ok?'✓ Chính xác':`✗ Chưa đúng — đáp án: ${L(ra)}. ${esc(q.o[ra])}`}</div><div class="blk"><div class="k">Đáp án đúng</div><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[ra])+'</b>'}</div>${q.vi?`<div style="margin-top:4px">${esc(q.vi)}</div>`:''}</div>${q.e||q.eImg?`<div class="blk"><div class="k">Giải thích</div>${q.e?`<div>${esc(q.e)}</div>`:''}${q.eImg?`<img src="${esc(q.eImg)}" class="exp-img" onclick="openImgZoom(this.src)" alt="Hình ảnh giải thích">`:''}</div>`:''}<div class="blk"><div class="k">Các phương án</div><ul class="alist">${S.perm[q.id].map(o=>`<li class="${o===ra?'r':o===a?'x':''}"><span class="m">${o===ra?'✓':o===a?'✗':''}</span><span><b>${L(o)}.</b> ${esc(q.o[o])}${q.n&&q.n[o]?` — <span class="mut">${esc(q.n[o])}</span>`:''}</span></li>`).join('')}</ul></div>`;
 }
-function answer(oi){const S=st.S,id=S.ids[S.i],d=getDeck(S.deckId);if(S.ans[id]!==undefined)return;if(S.anyRight){S.fakeOk=S.fakeOk||{};S.fakeOk[id]=oi;}S.ans[id]=oi;if(d){d.wrong=d.wrong||{};if(oi===rightIdx(S,id))delete d.wrong[id];else d.wrong[id]=1;save();}renderQuiz();}
+function answer(oi){const S=st.S,id=S.ids[S.i],d=getDeck((S.qDeckId&&S.qDeckId[id])||S.deckId);if(S.ans[id]!==undefined)return;if(S.anyRight){S.fakeOk=S.fakeOk||{};S.fakeOk[id]=oi;}S.ans[id]=oi;if(d){d.wrong=d.wrong||{};if(oi===rightIdx(S,id))delete d.wrong[id];else d.wrong[id]=1;save();}renderQuiz();}
 function go(step){const S=st.S;S.i=Math.max(0,Math.min(S.ids.length-1,S.i+step));S.map=false;renderQuiz();}
 function doFinish(){stopQuizTimer();const S=st.S;S.ids.forEach(id=>{if(S.ans[id]===undefined)S.ans[id]=-1;});S.done=true;S.f='all';recordQuizScore(S);renderResult();}
 function finishQuiz(){const x=stats(st.S);if(x.left)askConfirm('Nộp bài ngay?','Còn '+x.left+' câu chưa làm (sẽ tính là bỏ qua). Bạn vẫn muốn nộp bài?','Nộp bài',false,doFinish);else doFinish();}
@@ -1726,13 +1917,13 @@ function runQuizCheat(raw){
   return 'Mã không hợp lệ! Thử: Y55AUTO, Y55ANY, Y55FILL, Y55HINT, Y55SKIP';
 }
 function openQuizCheat(){
-  const S=st.S; if(!S||S.done) return;
+  const S=st.S; if(!S||S.done||S.isExam) return;
   openPassGate('Mở khóa Cheat Code',showQuizCheatModal);
 }
 function showQuizCheatModal(){
   const S=st.S; if(!S||S.done) return;
   const o=document.createElement('div'); o.className='ov';
-  o.innerHTML=`<div class="mdl" style="max-width:440px">
+  o.innerHTML=`<div class="md sm-md">
     <div style="font-size:.75rem;letter-spacing:.1em;color:var(--acc);font-weight:700;margin-bottom:4px">CHEAT CODE ÔN TẬP</div>
     <h3 style="margin-bottom:6px">Làm nhanh bài trắc nghiệm</h3>
     <p class="mut sm" style="margin-bottom:12px">Nhập mã hoặc bấm trực tiếp nút bên dưới để chạy ngay.</p>
@@ -1767,45 +1958,52 @@ function renderResult(){
   const durSec=S.recordedScore?S.recordedScore.durationSec:Math.max(1,Math.round((Date.now()-(S.startedAt||Date.now()))/1000));
   const by={};S.ids.forEach(id=>{const q=S.Q[id],tp=q.topic||'Chung';(by[tp]=by[tp]||{c:0,n:0}).n++;if(S.ans[id]===rightIdx(S,id))by[tp].c++;});
   const wr=S.ids.filter(id=>S.ans[id]!==rightIdx(S,id)),ks=Object.keys(by);
-  let h=`<div class="q-top"><div class="row"><button class="lnk" id="hm">← Trang chủ</button><span class="mut sm">Kết quả · ${esc(S.studentName||'Thí sinh')} · ${esc(S.title)}</span><span class="sp"></span><button class="btn sm" id="r-scores">📊 Bảng điểm</button><button class="btn sm" id="r-mng">✏️ Sửa bộ đề</button></div></div><div class="r-main"><div class="r-left"><div class="big" style="color:${col}">${score} <span style="font-size:1.1rem;font-weight:600;color:var(--mut)">/ ${scale} điểm</span></div><div class="mut sm" style="margin-top:4px">${p}% · ${r.c}/${n} câu đúng · ⏱ ${fmtSec(durSec)}</div><div class="mut sm" style="margin-top:4px">Thí sinh: <b>${esc(S.studentName||'Thí sinh')}</b></div><div class="cnt"><div class="g"><b>${r.c}</b>Đúng</div><div class="r"><b>${r.w}</b>Sai</div><div><b>${r.s}</b>Bỏ qua</div></div><div style="display:grid;gap:8px;margin-bottom:18px"><button class="btn p" id="rw" ${wr.length?'':'disabled'}>Làm lại ${wr.length} câu chưa đúng</button><button class="btn" id="ra">Làm lại cả lượt</button></div>${ks.length>1?ks.map(k=>{const v=by[k],pp=pct(v.c,v.n);return `<div class="tb"><b style="color:var(--acc)">${esc(k)}</b><div class="thin" style="background:#e9e9e4"><i style="width:${pp}%;background:${pp>=80?'var(--ok)':pp>=60?'#c98a00':'var(--bad)'}"></i></div><span class="mut">${v.c}/${v.n}</span></div>`;}).join(''):''}</div><div class="r-right"><div class="flt">${[['all','Tất cả '+n],['c','Đúng '+r.c],['w','Sai '+r.w],['s','Bỏ qua '+r.s]].map(([k,l])=>`<button data-f="${k}" class="${S.f===k?'on':''}">${l}</button>`).join('')}</div><div class="lst">`;
+  let h=`<div class="q-top"><div class="row"><button class="lnk" id="hm">← Trang chủ</button><span class="mut sm">Kết quả · ${esc(S.studentName||'Thí sinh')} · ${esc(S.title)}</span><span class="sp"></span><button class="btn sm" id="r-scores">📊 Bảng điểm</button><button class="btn sm" id="r-mng">✏️ Sửa bộ đề</button></div></div><div class="r-main"><div class="r-left"><div class="big" style="color:${col}">${score} <span style="font-size:1.1rem;font-weight:600;color:var(--mut)">/ ${scale} điểm</span></div><div class="mut sm" style="margin-top:4px">${p}% · ${r.c}/${n} câu đúng · ⏱ ${fmtSec(durSec)}</div><div class="mut sm" style="margin-top:4px">Thí sinh: <b>${esc(S.studentName||'Thí sinh')}</b></div>
+  ${S.isExam?`<div style="margin-top:8px">${S.recordedScore&&S.recordedScore.approved?'<span class="badge" style="background:#dcfce7;color:#166534;font-size:.85rem;padding:6px 10px">✅ ĐÃ ĐƯỢC ADMIN BÔI XANH · ĐỖ BÀI THI</span>':'<span class="badge" style="background:#fef3c7;color:#92400e;font-size:.82rem;padding:5px 10px">⏳ Chờ Admin bôi xanh duyệt đỗ</span>'}</div>`:''}<div class="cnt"><div class="g"><b>${r.c}</b>Đúng</div><div class="r"><b>${r.w}</b>Sai</div><div><b>${r.s}</b>Bỏ qua</div></div>${S.isExam?'<div class="blk" style="margin-bottom:16px;font-size:.82rem">🔒 Đề thi chỉ được làm <b>1 lần</b> cho mỗi tên thí sinh.</div>':`<div style="display:grid;gap:8px;margin-bottom:18px"><button class="btn p" id="rw" ${wr.length?'':'disabled'}>Làm lại ${wr.length} câu chưa đúng</button><button class="btn" id="ra">Làm lại cả lượt</button></div>`}${ks.length>1?ks.map(k=>{const v=by[k],pp=pct(v.c,v.n);return `<div class="tb"><b style="color:var(--acc)">${esc(k)}</b><div class="thin" style="background:#e9e9e4"><i style="width:${pp}%;background:${pp>=80?'var(--ok)':pp>=60?'#c98a00':'var(--bad)'}"></i></div><span class="mut">${v.c}/${v.n}</span></div>`;}).join(''):''}</div><div class="r-right"><div class="flt">${[['all','Tất cả '+n],['c','Đúng '+r.c],['w','Sai '+r.w],['s','Bỏ qua '+r.s]].map(([k,l])=>`<button data-f="${k}" class="${S.f===k?'on':''}">${l}</button>`).join('')}</div><div class="lst">`;
   S.ids.forEach((id,i)=>{const q=S.Q[id],a=S.ans[id],ra=rightIdx(S,id),k=a===-1?'s':a===ra?'c':'w';if(S.f!=='all'&&S.f!==k)return;const comp=ra===q.a?completed(q):'';
     h+=`<details class="i ${k}"><summary><b>${k==='c'?'✓':k==='w'?'✗':'–'}</b><span><span class="mut">${i+1}.</span> ${esc(q.q).replace(/_{3,}/g,'____')}${qDcTag(q,d)}</span></summary><div class="in"><div class="blk"><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[ra])+'</b>'}</div>${q.vi?`<div>${esc(q.vi)}</div>`:''}</div>${q.e||q.eImg?`<div class="blk"><div class="k">Giải thích</div>${q.e?`<div>${esc(q.e)}</div>`:''}${q.eImg?`<img src="${esc(q.eImg)}" class="exp-img" onclick="openImgZoom(this.src)" alt="Hình ảnh giải thích">`:''}</div>`:''}<ul class="alist">${q.o.map((o,idx)=>`<li class="${idx===ra?'r':idx===a?'x':''}"><span class="m">${idx===ra?'✓':idx===a?'✗':''}</span><span><b>${LET[idx]}.</b> ${esc(o)}</span></li>`).join('')}</ul></div></details>`;});
   h+='</div></div></div>'; app.innerHTML=h;
   $('#hm').onclick=renderHome; $('#r-mng').onclick=()=>{st.deckId=S.deckId;renderManager();};
   $('#r-scores').onclick=()=>openPassGate('Xem bảng điểm',renderScoreboard);
-  $('#rw').onclick=()=>d&&startQuiz(d,shuffle(wr),d.name+' · Làm lại câu sai',S.shuffleOpts,{studentName:S.studentName,scale:S.scale,timeMin:S.timeMin,isExam:S.isExam});
-  $('#ra').onclick=()=>d&&startQuiz(d,shuffle(S.ids),S.title,S.shuffleOpts,{studentName:S.studentName,scale:S.scale,timeMin:S.timeMin,isExam:S.isExam});
+  const rwBtn=$('#rw'); if(rwBtn) rwBtn.onclick=()=>d&&startQuiz(d,shuffle(wr),d.name+' · Làm lại câu sai',S.shuffleOpts,{studentName:S.studentName,scale:S.scale,timeMin:S.timeMin,isExam:S.isExam});
+  const raBtn=$('#ra'); if(raBtn) raBtn.onclick=()=>d&&startQuiz(d,shuffle(S.ids),S.title,S.shuffleOpts,{studentName:S.studentName,scale:S.scale,timeMin:S.timeMin,isExam:S.isExam});
   app.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.f=b.dataset.f;renderResult();});
 }
 
 function openExamBuilderModal(){
   if(!db.decks.length){toast('Chưa có bộ đề nào để tạo đề thi!');return;}
   const o=document.createElement('div'); o.className='ov';
-  let selDeckId=db.decks[0].id;
-  o.innerHTML=`<div class="md"><h3>📝 Tạo đề thi từ bộ đề có sẵn</h3>
-    <div class="fld"><label>Chọn bộ đề nguồn (chọn bất kỳ 1 đề)</label><select class="sel" id="eb-deck">${db.decks.map(d=>`<option value="${d.id}">${esc(d.name)} (${d.questions.length} câu)</option>`).join('')}</select></div>
-    <div class="fld"><label>Tên đề thi *</label><input class="inp" id="eb-title" placeholder="VD: Đề thi giữa kỳ Y55 · Đề 01" value="Đề thi · ${esc(db.decks[0].name)}"></div>
+  o.innerHTML=`<div class="md"><h3>📝 Tạo đề thi (Trộn 1 hoặc nhiều bộ đề)</h3>
+    <div class="fld">
+      <div class="row" style="margin-bottom:6px;gap:6px"><label style="margin:0">Chọn bộ đề muốn trộn (<span id="eb-dk-info">1/${db.decks.length}</span>)</label><span class="sp"></span><button type="button" class="lnk sm" id="eb-dk-all">Chọn hết</button><button type="button" class="lnk sm" id="eb-dk-none">Bỏ chọn</button></div>
+      <div id="eb-dk-list" style="max-height:125px;overflow-y:auto;border:1px solid var(--ln);border-radius:10px;padding:6px 10px;background:var(--bg);display:grid;gap:5px">
+        ${db.decks.map((d,i)=>`<label class="chk" style="justify-content:space-between;padding:3px 2px;margin:0;width:100%"><span style="display:flex;align-items:center;gap:8px;min-width:0"><input type="checkbox" class="eb-dk-cb" data-idx="${i}" ${i===0?'checked':''}><span style="overflow:hidden;text-overflow:ellipsis">${esc(d.name)}</span></span><span class="mut sm" style="flex-shrink:0">${d.questions.length} câu</span></label>`).join('')}
+      </div>
+    </div>
+    <div class="fld"><label>Tên đề thi *</label><input class="inp" id="eb-title" placeholder="VD: Đề thi tổng hợp Y55 · Đề 01" value="Đề thi · ${esc(db.decks[0].name)}"></div>
     <div class="fld">
       <div class="row" style="margin-bottom:6px;gap:6px"><label style="margin:0">Chọn chủ đề (<span id="eb-tp-info">0</span>)</label><span class="sp"></span><button type="button" class="lnk sm" id="eb-tp-all">Chọn hết</button><button type="button" class="lnk sm" id="eb-tp-none">Bỏ chọn</button></div>
-      <div id="eb-tp-list" style="max-height:150px;overflow-y:auto;border:1px solid var(--ln);border-radius:10px;padding:6px 10px;background:var(--bg);display:grid;gap:6px"></div>
+      <div id="eb-tp-list" style="max-height:140px;overflow-y:auto;border:1px solid var(--ln);border-radius:10px;padding:6px 10px;background:var(--bg);display:grid;gap:6px"></div>
     </div>
     <div class="row" style="gap:10px">
       <div class="fld" style="flex:1"><label>Số câu thi (0 = tất cả)</label><input class="inp" id="eb-limit" type="number" min="0" value="40"></div>
       <div class="fld" style="flex:1"><label>Thời gian (phút, 0 = không GH)</label><input class="inp" id="eb-time" type="number" min="0" value="30"></div>
       <div class="fld" style="width:110px"><label>Thang điểm</label><select class="sel" id="eb-scale"><option value="10">10 điểm</option><option value="100">100 điểm</option></select></div>
     </div>
-    <div class="fld"><label>Tên thí sinh (nếu thi ngay)</label><input class="inp" id="eb-sname" placeholder="Nhập tên thí sinh..." value="${esc(getLastStudentName())}"></div>
-    <div class="row" style="gap:16px;margin:8px 0 14px"><label class="chk"><input type="checkbox" id="eb-sq" checked> Xáo trộn câu</label><label class="chk"><input type="checkbox" id="eb-so" checked> Xáo trộn đáp án</label></div>
-    <div class="row"><span class="sp"></span><button type="button" class="btn" id="eb-no">Hủy</button><button type="button" class="btn" id="eb-save">💾 Lưu đề thi</button><button type="button" class="btn p" id="eb-go">▶ Tạo &amp; Thi ngay</button></div>
+    <div class="row" style="gap:16px;margin:8px 0 14px;flex-wrap:wrap"><label class="chk"><input type="checkbox" id="eb-sq" checked> Xáo trộn câu</label><label class="chk"><input type="checkbox" id="eb-so" checked> Xáo trộn đáp án</label><label class="chk"><input type="checkbox" id="eb-ac" checked> 🛡️ Bật chống gian lận khi thi</label></div>
+    <div class="row"><span class="sp"></span><button type="button" class="btn" id="eb-no">Hủy</button><button type="button" class="btn" id="eb-save">💾 Lưu đề thi</button><button type="button" class="btn p" id="eb-go">▶ Tạo &amp; Vào thi</button></div>
   </div>`;
   document.body.appendChild(o);
   const close=()=>o.remove(); o.onclick=e=>{if(e.target===o)close();}; $('#eb-no',o).onclick=close;
   let curTopics=[], counts={};
+  const getSelDecks=()=>[...o.querySelectorAll('.eb-dk-cb')].filter(cb=>cb.checked).map(cb=>db.decks[+cb.dataset.idx]).filter(Boolean);
   const renderTopics=()=>{
-    const d=getDeck(selDeckId); if(!d) return;
-    counts={}; d.questions.forEach(q=>{const t=q.topic||'Chung'; counts[t]=(counts[t]||0)+1;});
+    const selDks=getSelDecks();
+    $('#eb-dk-info',o).textContent=`${selDks.length}/${db.decks.length} đề`;
+    counts={};
+    selDks.forEach(d=>d.questions.forEach(q=>{const t=q.topic||'Chung'; counts[t]=(counts[t]||0)+1;}));
     curTopics=Object.keys(counts);
-    $('#eb-tp-list',o).innerHTML=curTopics.map((t,i)=>`<label class="chk" style="justify-content:space-between;padding:4px 2px;margin:0;width:100%"><span style="display:flex;align-items:center;gap:8px;min-width:0"><input type="checkbox" class="eb-tp-cb" data-idx="${i}" checked><span style="overflow:hidden;text-overflow:ellipsis">${esc(t)}</span></span><span class="mut sm">${counts[t]} câu</span></label>`).join('');
+    $('#eb-tp-list',o).innerHTML=curTopics.length?curTopics.map((t,i)=>`<label class="chk" style="justify-content:space-between;padding:4px 2px;margin:0;width:100%"><span style="display:flex;align-items:center;gap:8px;min-width:0"><input type="checkbox" class="eb-tp-cb" data-idx="${i}" checked><span style="overflow:hidden;text-overflow:ellipsis">${esc(t)}</span></span><span class="mut sm">${counts[t]} câu</span></label>`).join(''):'<div class="mut sm">Hãy chọn ít nhất 1 bộ đề ở trên.</div>';
     const sync=()=>{
       const cbs=[...o.querySelectorAll('.eb-tp-cb')];
       let sel=0, qCnt=0; cbs.forEach(cb=>{if(cb.checked){sel++; qCnt+=counts[curTopics[+cb.dataset.idx]];}});
@@ -1817,42 +2015,51 @@ function openExamBuilderModal(){
     $('#eb-tp-none',o).onclick=()=>{o.querySelectorAll('.eb-tp-cb').forEach(cb=>cb.checked=false);sync();};
     sync();
   };
-  $('#eb-deck',o).onchange=e=>{
-    selDeckId=e.target.value;
-    const d=getDeck(selDeckId);
-    if(d) $('#eb-title',o).value='Đề thi · '+d.name;
+  o.querySelectorAll('.eb-dk-cb').forEach(cb=>cb.onchange=()=>{
+    const selDks=getSelDecks();
+    if(selDks.length===1) $('#eb-title',o).value='Đề thi · '+selDks[0].name;
+    else if(selDks.length>1) $('#eb-title',o).value='Đề thi trộn ('+selDks.length+' bộ đề)';
     renderTopics();
-  };
+  });
+  $('#eb-dk-all',o).onclick=()=>{o.querySelectorAll('.eb-dk-cb').forEach(cb=>cb.checked=true);$('#eb-title',o).value='Đề thi trộn ('+db.decks.length+' bộ đề)';renderTopics();};
+  $('#eb-dk-none',o).onclick=()=>{o.querySelectorAll('.eb-dk-cb').forEach(cb=>cb.checked=false);renderTopics();};
   renderTopics();
   const buildExam=()=>{
-    const d=getDeck(selDeckId); if(!d) return null;
-    const title=($('#eb-title',o).value||'').trim()||('Đề thi · '+d.name);
+    const selDks=getSelDecks(); if(!selDks.length) return null;
+    const title=($('#eb-title',o).value||'').trim()||('Đề thi · '+selDks.map(d=>d.name).join(' + '));
     const picked=[...o.querySelectorAll('.eb-tp-cb')].filter(cb=>cb.checked).map(cb=>curTopics[+cb.dataset.idx]);
     const limit=Math.max(0,parseInt($('#eb-limit',o).value,10)||0);
     const timeMin=Math.max(0,parseInt($('#eb-time',o).value,10)||0);
     const scale=+$('#eb-scale',o).value||10;
-    const shuffleQ=$('#eb-sq',o).checked, shuffleO=$('#eb-so',o).checked;
-    const ex={id:uid(),title,deckId:d.id,deckName:d.name,topics:picked,limit,timeMin,scale,shuffleQ,shuffleO,createdAt:Date.now(),updatedAt:Date.now()};
+    const shuffleQ=$('#eb-sq',o).checked, shuffleO=$('#eb-so',o).checked, antiCheat=$('#eb-ac',o).checked;
+    const ex={id:uid(),title,deckId:selDks[0].id,deckIds:selDks.map(d=>d.id),deckName:selDks.map(d=>d.name).join(' + '),topics:picked,limit,timeMin,scale,shuffleQ,shuffleO,antiCheat,createdAt:Date.now(),updatedAt:Date.now()};
     db.exams=db.exams||[]; db.exams.unshift(ex); save();
     return ex;
   };
-  $('#eb-save',o).onclick=()=>{if(buildExam()){close(); toast('Đã lưu đề thi!'); renderHome();}};
+  $('#eb-save',o).onclick=()=>{if(buildExam()){close(); toast('Đã lưu đề thi! Ai vào thi mới cần nhập tên.'); renderHome();}};
   $('#eb-go',o).onclick=()=>{
     const ex=buildExam(); if(!ex) return;
-    const sName=($('#eb-sname',o).value||'').trim()||'Thí sinh';
-    setLastStudentName(sName==='Thí sinh'?'':sName);
-    close(); startExamObj(ex,sName);
+    close(); renderHome(); runSavedExam(ex.id);
   };
 }
 
+function normName(n){return String(n||'').trim().toLowerCase().replace(/\s+/g,' ');}
+function hasTakenExam(ex,name){
+  const nm=normName(name); if(!nm) return false;
+  return (db.scores||[]).some(x=>x&&((x.examId&&x.examId===ex.id)||(!x.examId&&x.examTitle===ex.title))&&normName(x.name)===nm);
+}
+
 function startExamObj(ex,sName){
-  const d=getDeck(ex.deckId); if(!d||!d.questions.length){toast('Bộ đề nguồn không còn câu hỏi!');return;}
-  const tpSet=new Set(ex.topics&&ex.topics.length?ex.topics:d.questions.map(q=>q.topic||'Chung'));
-  let pool=d.questions.filter(q=>tpSet.has(q.topic||'Chung')).map(q=>q.id);
+  if(hasTakenExam(ex,sName)){toast('Tên "'+sName+'" đã thi đề này rồi! Mỗi tên chỉ được làm 1 lần.');return;}
+  const idsList=Array.isArray(ex.deckIds)&&ex.deckIds.length?ex.deckIds:[ex.deckId];
+  const dks=idsList.map(id=>getDeck(id)).filter(d=>d&&d.questions&&d.questions.length);
+  if(!dks.length){toast('Bộ đề nguồn không còn câu hỏi!');return;}
+  const tpSet=new Set(ex.topics&&ex.topics.length?ex.topics:dks.flatMap(d=>d.questions.map(q=>q.topic||'Chung')));
+  let pool=dks.flatMap(d=>d.questions.filter(q=>tpSet.has(q.topic||'Chung')).map(q=>q.id));
   if(ex.shuffleQ) pool=shuffle(pool);
   if(ex.limit>0) pool=pool.slice(0,ex.limit);
   if(!pool.length){toast('Không có câu hỏi nào phù hợp!');return;}
-  startQuiz(d,pool,ex.title,ex.shuffleO,{studentName:sName,scale:ex.scale||10,timeMin:ex.timeMin||0,isExam:true,examId:ex.id});
+  startQuiz(dks[0],pool,ex.title,ex.shuffleO,{decks:dks,studentName:sName,scale:ex.scale||10,timeMin:ex.timeMin||0,isExam:true,antiCheat:ex.antiCheat!==false,examId:ex.id});
 }
 
 function runSavedExam(examId){
@@ -1860,15 +2067,19 @@ function runSavedExam(examId){
   const o=document.createElement('div'); o.className='ov';
   o.innerHTML=`<div class="md sm-md">
     <h3>📝 ${esc(ex.title)}</h3>
-    <p class="mut sm" style="margin-bottom:10px">Số câu: ${ex.limit||'Tất cả'} · Thời gian: ${ex.timeMin?ex.timeMin+' phút':'Không giới hạn'} · Thang điểm: ${ex.scale||10}</p>
-    <div class="fld"><label>Nhập tên thí sinh *</label><input class="inp" id="re-name" placeholder="Nhập họ tên của bạn..." value="${esc(getLastStudentName())}"></div>
+    <p class="mut sm" style="margin-bottom:8px">Số câu: ${ex.limit||'Tất cả'} · Thời gian: ${ex.timeMin?ex.timeMin+' phút':'Không giới hạn'} · Thang điểm: ${ex.scale||10}</p>
+    <div class="blk" style="margin-bottom:10px;background:#fef2f2;border-color:#fecaca;color:#991b1b;font-size:.82rem">${ex.antiCheat!==false?'🛡️ <b>Thi nghiêm túc:</b> Không dịch, không gợi ý, không chuyển tab/copy (vi phạm 3 lần tự thu bài). ':''}Mỗi họ tên chỉ được làm <b>1 lần duy nhất</b>.</div>
+    <div class="fld"><label>Nhập họ tên thí sinh để vào thi *</label><input class="inp" id="re-name" placeholder="Bắt buộc nhập họ tên..." value=""></div>
+    <div id="re-err" style="color:var(--bad);font-size:.82rem;min-height:18px;margin-bottom:6px"></div>
     <div class="row"><span class="sp"></span><button type="button" class="btn" id="re-no">Hủy</button><button type="button" class="btn p" id="re-go">▶ Bắt đầu thi</button></div>
   </div>`;
   document.body.appendChild(o);
   const close=()=>o.remove(); o.onclick=e=>{if(e.target===o)close();}; $('#re-no',o).onclick=close;
   const go=()=>{
-    const nm=($('#re-name',o).value||'').trim()||'Thí sinh';
-    setLastStudentName(nm==='Thí sinh'?'':nm);
+    const nm=($('#re-name',o).value||'').trim();
+    if(nm.length<2){$('#re-err',o).textContent='Vui lòng nhập họ tên thí sinh (ít nhất 2 ký tự)!'; $('#re-name',o).focus(); return;}
+    if(hasTakenExam(ex,nm)){$('#re-err',o).textContent='Tên "'+nm+'" đã thi đề này rồi! Mỗi tên chỉ được làm 1 lần.'; $('#re-name',o).select(); return;}
+    setLastStudentName(nm);
     close(); startExamObj(ex,nm);
   };
   $('#re-go',o).onclick=go;
@@ -1920,9 +2131,47 @@ function openManualScoreModal(existing){
   setTimeout(()=>$('#ms-name',o).focus(),20);
 }
 
+function openAdminNotifModal(){
+  const wh=loadWebhookCfg();
+  const o=document.createElement('div'); o.className='ov';
+  o.innerHTML=`<div class="md">
+    <h3>🔔 Cài đặt &amp; Hướng dẫn Thông báo Admin</h3>
+    <div class="blk" style="margin-bottom:12px">
+      <b>Cách 1 — Nhận trực tiếp trên Web (Tự động):</b><br>
+      Khi thí sinh chuyển tab hoặc thoát toàn màn hình, cảnh báo tự động gửi qua <b>Live Sync</b> về tab <b>🚨 Cảnh báo gian lận</b> trên máy Admin.
+    </div>
+    <div class="blk" style="margin-bottom:12px">
+      <b>Cách 2 — Nhận qua Discord / Telegram (Khi không mở web):</b><br>
+      • <b>Discord:</b> Mở kênh Discord → <i>Chỉnh sửa kênh → Tích hợp → Webhook → Tạo Webhook mới → Sao chép URL</i> rồi dán vào ô dưới.<br>
+      • <b>Telegram:</b> Nhắn <code>@BotFather</code> lấy Bot Token, nhắn <code>@userinfobot</code> lấy Chat ID rồi điền vào bên dưới.
+    </div>
+    <div class="fld"><label>Discord Webhook URL (không bắt buộc)</label><input class="inp" id="wh-dc" placeholder="https://discord.com/api/webhooks/..." value="${esc(wh.discord||'')}"></div>
+    <div class="row" style="gap:10px">
+      <div class="fld" style="flex:1"><label>Telegram Bot Token</label><input class="inp" id="wh-tgt" placeholder="123456:ABC-DEF..." value="${esc(wh.tgToken||'')}"></div>
+      <div class="fld" style="flex:1"><label>Telegram Chat ID</label><input class="inp" id="wh-tgc" placeholder="VD: 987654321" value="${esc(wh.tgChat||'')}"></div>
+    </div>
+    <div class="row"><button type="button" class="btn" id="wh-test">🔔 Gửi thử</button><span class="sp"></span><button type="button" class="btn" id="wh-no">Đóng</button><button type="button" class="btn p" id="wh-ok">Lưu cài đặt</button></div>
+  </div>`;
+  document.body.appendChild(o);
+  const close=()=>o.remove(); o.onclick=e=>{if(e.target===o)close();}; $('#wh-no',o).onclick=close;
+  const saveCfg=()=>{
+    const cfg={discord:($('#wh-dc',o).value||'').trim(),tgToken:($('#wh-tgt',o).value||'').trim(),tgChat:($('#wh-tgc',o).value||'').trim()};
+    saveWebhookCfg(cfg); return cfg;
+  };
+  $('#wh-ok',o).onclick=()=>{saveCfg(); close(); toast('Đã lưu cài đặt thông báo Admin!');};
+  $('#wh-test',o).onclick=()=>{
+    saveCfg();
+    WEB_SYNC.sendAlert({id:uid(),name:'Admin Test',examTitle:'Kiểm tra thông báo',type:'test',msg:'Thử nghiệm kết nối thông báo chống gian lận',count:1,ts:Date.now()});
+    toast('Đã gửi thông báo thử!');
+    if(st.view==='scores') renderScoreboard();
+  };
+}
+
 function renderScoreboard(){
-  st.view='scores'; st.S=null; applyTheme('blue'); document.title='Bảng điểm · Trang Ôn Tập';
+  st.view='scores'; st.S=null; applyTheme('blue'); document.title='Bảng điểm & Giám sát · Trang Ôn Tập';
+  const tab=st.scoreTab||'scores';
   const list=(db.scores||[]).slice().sort((a,b)=>(b.ts||0)-(a.ts||0));
+  const alerts=(db.alerts||[]).slice().sort((a,b)=>(b.ts||0)-(a.ts||0));
   const kw=(st.scoreSearch||'').trim().toLowerCase();
   const filtered=list.filter(x=>!kw||(x.name||'').toLowerCase().includes(kw)||(x.examTitle||'').toLowerCase().includes(kw)||(x.deckName||'').toLowerCase().includes(kw));
   const avg=filtered.length?(filtered.reduce((a,b)=>a+(b.scale===100?b.score/10:b.score),0)/filtered.length).toFixed(2):'0.00';
@@ -1930,12 +2179,18 @@ function renderScoreboard(){
   app.innerHTML=`
     <div class="h-top"><div class="row">
       <button class="lnk" id="sc-back">← Trang chủ</button>
-      <div style="margin-left:8px"><div class="mut sm" style="font-weight:700">BẢNG ĐIỂM ĐÃ MỞ KHÓA</div><h1 style="font-size:1.35rem;margin:0">Quản lý &amp; Nhập điểm</h1></div>
+      <div style="margin-left:8px"><div class="mut sm" style="font-weight:700">BẢNG ĐIỂM &amp; GIÁM SÁT ADMIN</div><h1 style="font-size:1.35rem;margin:0">Quản lý Điểm &amp; Chống gian lận</h1></div>
       <span class="sp"></span>
+      <button class="btn" id="sc-notif">🔔 Thông báo Admin</button>
       <button class="btn" id="sc-pwd">🔑 Đổi mật khẩu</button>
       <button class="btn" id="sc-csv">⬇ Xuất CSV</button>
       <button class="btn p" id="sc-add">➕ Nhập điểm</button>
     </div></div>
+    <div class="sync-tabs" style="margin-bottom:14px">
+      <button type="button" class="${tab==='scores'?'on':''}" data-st="scores">📊 Bảng điểm (${list.length})</button>
+      <button type="button" class="${tab==='alerts'?'on':''}" data-st="alerts">🚨 Cảnh báo gian lận (${alerts.length})</button>
+    </div>
+    ${tab==='scores'?`
     <div class="row" style="gap:10px;margin-bottom:14px;flex-wrap:wrap">
       <div class="card" style="padding:10px 16px;flex:1;min-width:140px"><div class="mut sm">Tổng lượt có điểm</div><b style="font-size:1.3rem">${filtered.length}</b></div>
       <div class="card" style="padding:10px 16px;flex:1;min-width:140px"><div class="mut sm">Trung bình (hệ 10)</div><b style="font-size:1.3rem;color:var(--acc)">${avg}</b></div>
@@ -1943,22 +2198,36 @@ function renderScoreboard(){
     </div>
     <div class="row" style="margin-bottom:12px;gap:8px"><input class="inp" id="sc-q" placeholder="Tìm theo tên thí sinh hoặc tên đề..." value="${esc(st.scoreSearch||'')}" style="flex:1"></div>
     <div style="display:grid;gap:8px">
-      ${filtered.length?filtered.map(sc=>`<div class="card" style="padding:12px 14px"><div class="row" style="gap:10px;flex-wrap:wrap">
+      ${filtered.length?filtered.map(sc=>`<div class="card" style="padding:12px 14px;${sc.approved?'background:#ecfdf5;border:2px solid #16a34a;':''}"><div class="row" style="gap:10px;flex-wrap:wrap">
         <div style="flex:1;min-width:200px">
-          <div style="font-weight:700">${esc(sc.name||'Thí sinh')} <span class="badge" style="background:var(--accl);color:var(--acc);margin-left:6px">${sc.score} / ${sc.scale||10} điểm</span></div>
+          <div style="font-weight:700">${esc(sc.name||'Thí sinh')} <span class="badge" style="background:var(--accl);color:var(--acc);margin-left:6px">${sc.score} / ${sc.scale||10} điểm</span> ${sc.approved?'<span class="badge" style="background:#16a34a;color:#fff">✅ ĐÃ BÔI XANH · ĐỖ</span>':'<span class="badge" style="background:#fef3c7;color:#92400e">⏳ Chờ duyệt</span>'} ${sc.cheatCount?`<span class="badge" style="background:#fee2e2;color:#b91c1c">⚠️ Vi phạm ${sc.cheatCount} lần</span>`:`<span class="badge" style="background:#dcfce7;color:#166534">✅ Hợp lệ</span>`}</div>
           <div class="mut sm" style="margin-top:3px">${esc(sc.examTitle||sc.deckName||'Bài kiểm tra')} · Đúng ${sc.correct}/${sc.total}${sc.durationSec?' · ⏱ '+fmtSec(sc.durationSec):''} · ${new Date(sc.ts||Date.now()).toLocaleString('vi-VN')}</div>
           ${sc.note?`<div class="sm" style="margin-top:3px;color:var(--acc)">📝 ${esc(sc.note)}</div>`:''}
         </div>
+        <button class="btn sm" style="${sc.approved?'background:#16a34a;color:#fff;border-color:#16a34a':'background:#dcfce7;color:#166534;border-color:#86efac'}" data-sc-pass="${sc.id}">${sc.approved?'✅ Đã duyệt ĐỖ':'🟩 Bôi xanh · Duyệt ĐỖ'}</button>
         <button class="btn sm" data-sc-edit="${sc.id}">✏️ Sửa</button>
         <button class="btn sm d" data-sc-del="${sc.id}">🗑 Xóa</button>
       </div></div>`).join(''):'<div class="empty-box"><p class="mut">Chưa có dữ liệu điểm nào.</p></div>'}
-    </div>`;
+    </div>`:`
+    <div class="row" style="margin-bottom:10px"><span class="mut sm">Nhật ký vi phạm được đồng bộ trực tiếp theo thời gian thực từ các máy đang thi.</span><span class="sp"></span>${alerts.length?'<button class="btn sm d" id="al-clr">🗑 Xóa nhật ký</button>':''}</div>
+    <div style="display:grid;gap:8px">
+      ${alerts.length?alerts.map(al=>`<div class="card" style="padding:12px 14px;border-left:4px solid var(--bad)"><div class="row" style="gap:10px">
+        <div style="flex:1">
+          <div style="font-weight:700">🚨 ${esc(al.name||'Thí sinh')} <span class="badge" style="background:#fee2e2;color:#b91c1c;margin-left:6px">Lần ${al.count||1}/3</span></div>
+          <div class="sm" style="margin-top:3px">${esc(al.msg)} · Đề: <b>${esc(al.examTitle||'')}</b></div>
+          <div class="mut sm" style="margin-top:2px">${new Date(al.ts||Date.now()).toLocaleString('vi-VN')}</div>
+        </div>
+      </div></div>`).join(''):'<div class="empty-box"><p class="mut">Chưa có cảnh báo gian lận nào.</p></div>'}
+    </div>`}`;
   $('#sc-back').onclick=renderHome;
   $('#sc-add').onclick=()=>openManualScoreModal(null);
-  $('#sc-q').oninput=e=>{st.scoreSearch=e.target.value; renderScoreboard(); const q=$('#sc-q'); if(q){q.focus(); q.setSelectionRange(q.value.length,q.value.length);}};
+  $('#sc-notif').onclick=openAdminNotifModal;
+  app.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{st.scoreTab=b.dataset.st; renderScoreboard();});
+  const alClr=$('#al-clr'); if(alClr) alClr.onclick=()=>{db.alerts=[]; save(true); renderScoreboard();};
+  const scQ=$('#sc-q'); if(scQ) scQ.oninput=e=>{st.scoreSearch=e.target.value; renderScoreboard(); const q=$('#sc-q'); if(q){q.focus(); q.setSelectionRange(q.value.length,q.value.length);}};
   $('#sc-pwd').onclick=()=>{
     const o=document.createElement('div'); o.className='ov';
-    o.innerHTML=`<div class="md sm-md"><h3>🔑 Đổi mật khẩu (Xem điểm &amp; Cheat Code)</h3>
+    o.innerHTML=`<div class="md sm-md"><h3>🔑 Đổi mật khẩu (Xem điểm, Tạo đề thi &amp; Cheat Code)</h3>
       <div class="fld"><label>Mật khẩu mới *</label><input class="inp" id="np-1" type="password" placeholder="Ít nhất 4 ký tự..."></div>
       <div class="row"><span class="sp"></span><button class="btn" id="np-no">Hủy</button><button class="btn p" id="np-ok">Lưu mật khẩu</button></div></div>`;
     document.body.appendChild(o);
@@ -1966,13 +2235,20 @@ function renderScoreboard(){
     $('#np-ok',o).onclick=()=>{const v=($('#np-1',o).value||'').trim(); if(v.length<4){toast('Mật khẩu cần ít nhất 4 ký tự!');return;} setAdminPass(v); close(); toast('Đã đổi mật khẩu mới!');};
   };
   $('#sc-csv').onclick=()=>{
-    const rows=[['Ten thi sinh','Ten de','Dung','Tong','Diem','Thang diem','Thoi gian (s)','Ngay gio','Ghi chu']];
-    filtered.forEach(x=>rows.push([x.name,x.examTitle||x.deckName,x.correct,x.total,x.score,x.scale||10,x.durationSec||0,new Date(x.ts||Date.now()).toLocaleString('vi-VN'),x.note||'']));
+    const rows=[['Ten thi sinh','Ten de','Dung','Tong','Diem','Thang diem','Vi pham','Thoi gian (s)','Ngay gio','Ghi chu']];
+    filtered.forEach(x=>rows.push([x.name,x.examTitle||x.deckName,x.correct,x.total,x.score,x.scale||10,x.cheatCount||0,x.durationSec||0,new Date(x.ts||Date.now()).toLocaleString('vi-VN'),x.note||'']));
     const csv='﻿'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n');
     const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}), url=URL.createObjectURL(blob), a=document.createElement('a');
     a.href=url; a.download='bang_diem.csv'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
+  app.querySelectorAll('[data-sc-pass]').forEach(b=>b.onclick=()=>{
+    const sc=(db.scores||[]).find(x=>x.id===b.dataset.scPass); if(!sc) return;
+    sc.approved=!sc.approved; sc.approvedAt=sc.approved?Date.now():0; sc.updatedAt=Date.now();
+    save(); WEB_SYNC.sendApproval(sc);
+    toast(sc.approved?('🟩 Đã bôi xanh duyệt ĐỖ cho '+sc.name+' & gửi thông báo!'):('Đã bỏ duyệt đỗ của '+sc.name));
+    renderScoreboard();
+  });
   app.querySelectorAll('[data-sc-edit]').forEach(b=>b.onclick=()=>{const sc=(db.scores||[]).find(x=>x.id===b.dataset.scEdit); if(sc) openManualScoreModal(sc);});
   app.querySelectorAll('[data-sc-del]').forEach(b=>b.onclick=()=>askConfirm('Xóa dòng điểm này?','Điểm sẽ bị xóa khỏi bảng điểm trên các thiết bị đồng bộ.','Xóa',true,()=>{
     db.scores=(db.scores||[]).filter(x=>x.id!==b.dataset.scDel);
