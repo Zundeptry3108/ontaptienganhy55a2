@@ -486,7 +486,8 @@ const COLORS=[
   {id:'rose',name:'Đỏ mận',acc:'#be123c',accl:'#fdecf0'}
 ];
 const getCol=id=>COLORS.find(c=>c.id===id)||COLORS[0];
-const uid=()=>'id_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);
+let _uidSeq=0;
+const uid=()=>'id_'+Date.now().toString(36)+'_'+(++_uidSeq).toString(36)+'_'+Math.random().toString(36).slice(2,5);
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
 const pct=(a,b)=>b?Math.round(a*100/b):0;
 const qH=q=>esc(q).replace(/_{3,}/g,'<span class="blank">&nbsp;</span>');
@@ -565,7 +566,7 @@ function askConfirm(title,msg,okText,danger,onOk){
   $('#c-ok',o).onclick=()=>{close();onOk();};
 }
 
-const st={view:'home',deckId:null,search:'',topic:'ALL',S:null,vi:false};
+const st={view:'home',deckId:null,search:'',topic:'ALL',mgrLimit:200,S:null,vi:false};
 let secretClicks=0, secretTimer=null;
 
 /* ================= WEB STUDY SYNC (100% AUTO-SYNC + CROSS-TAB + LIVE P2P + SHARE LINK) ================= */
@@ -1078,20 +1079,39 @@ function openDeckModal(deck){
 
 function openStartModal(deckId){
   const d=getDeck(deckId); if(!d||!d.questions.length) return;
-  const total=d.questions.length, topics=[...new Set(d.questions.map(q=>q.topic||'Chung'))];
+  const counts={};
+  d.questions.forEach(q=>{const t=q.topic||'Chung'; counts[t]=(counts[t]||0)+1;});
+  const topics=Object.keys(counts);
   const o=document.createElement('div');o.className='ov';
   o.innerHTML=`<div class="md sm-md"><h3>Cài đặt lượt ôn tập · ${esc(d.name)}</h3>
-    <div class="fld"><label>Chủ đề</label><select class="sel" id="s-topic"><option value="ALL">Tất cả chủ đề (${total} câu)</option>${topics.map(t=>`<option value="${esc(t)}">${esc(t)} (${d.questions.filter(q=>(q.topic||'Chung')===t).length} câu)</option>`).join('')}</select></div>
-    <div class="fld"><label>Số lượng câu mỗi lượt</label><select class="sel" id="s-limit"><option value="0">Làm tất cả</option><option value="10">10 câu</option><option value="20">20 câu</option><option value="50">50 câu</option><option value="100">100 câu</option></select></div>
+    <div class="fld">
+      <div class="row" style="margin-bottom:6px;gap:6px"><label style="margin:0">Chọn chủ đề (<span id="s-tp-info">${topics.length}/${topics.length} · ${d.questions.length} câu</span>)</label><span class="sp"></span><button type="button" class="lnk sm" id="s-tp-all">Chọn hết</button><button type="button" class="lnk sm" id="s-tp-none">Bỏ chọn</button></div>
+      <div id="s-tp-list" style="max-height:210px;overflow-y:auto;border:1px solid var(--ln);border-radius:10px;padding:6px 10px;background:var(--bg);display:grid;gap:6px">
+        ${topics.map((t,i)=>`<label class="chk" style="justify-content:space-between;padding:4px 2px;margin:0;width:100%"><span style="display:flex;align-items:center;gap:8px;min-width:0"><input type="checkbox" class="s-tp-cb" data-idx="${i}" checked><span style="overflow:hidden;text-overflow:ellipsis">${esc(t)}</span></span><span class="mut sm" style="flex-shrink:0">${counts[t]} câu</span></label>`).join('')}
+      </div>
+    </div>
+    <div class="fld"><label>Số lượng câu mỗi lượt</label><select class="sel" id="s-limit"><option value="0">Làm tất cả</option><option value="10">10 câu</option><option value="20">20 câu</option><option value="50">50 câu</option><option value="100">100 câu</option><option value="200">200 câu</option></select></div>
     <div class="row" style="gap:16px;margin:10px 0 18px"><label class="chk"><input type="checkbox" id="s-sq" checked> Xáo trộn câu hỏi</label><label class="chk"><input type="checkbox" id="s-so" checked> Xáo trộn đáp án</label></div>
     <div class="row"><span class="sp"></span><button class="btn" id="s-no">Hủy</button><button class="btn p" id="s-go">▶ Bắt đầu</button></div></div>`;
   document.body.appendChild(o);
   const close=()=>o.remove(); o.onclick=e=>{if(e.target===o)close();}; $('#s-no',o).onclick=close;
+  const cbs=[...o.querySelectorAll('.s-tp-cb')];
+  const syncInfo=()=>{
+    let sel=0, qCnt=0;
+    cbs.forEach(cb=>{if(cb.checked){sel++; qCnt+=counts[topics[+cb.dataset.idx]];}});
+    $('#s-tp-info',o).textContent=`${sel}/${topics.length} · ${qCnt} câu`;
+    $('#s-go',o).disabled=!qCnt;
+  };
+  cbs.forEach(cb=>cb.onchange=syncInfo);
+  $('#s-tp-all',o).onclick=()=>{cbs.forEach(cb=>cb.checked=true);syncInfo();};
+  $('#s-tp-none',o).onclick=()=>{cbs.forEach(cb=>cb.checked=false);syncInfo();};
   $('#s-go',o).onclick=()=>{
-    const tp=$('#s-topic',o).value, lim=+$('#s-limit',o).value, sq=$('#s-sq',o).checked, so=$('#s-so',o).checked;
-    let pool=d.questions.filter(q=>tp==='ALL'||(q.topic||'Chung')===tp).map(q=>q.id);
+    const picked=new Set(cbs.filter(cb=>cb.checked).map(cb=>topics[+cb.dataset.idx]));
+    const lim=+$('#s-limit',o).value, sq=$('#s-sq',o).checked, so=$('#s-so',o).checked;
+    let pool=d.questions.filter(q=>picked.has(q.topic||'Chung')).map(q=>q.id);
     if(sq)pool=shuffle(pool); if(lim>0)pool=pool.slice(0,lim); close();
-    if(pool.length) startQuiz(d,pool,d.name+' · '+pool.length+' câu',so);
+    const tpTag=picked.size<topics.length?(' · '+picked.size+' chủ đề'):'';
+    if(pool.length) startQuiz(d,pool,d.name+tpTag+' · '+pool.length+' câu',so);
   };
 }
 
@@ -1105,10 +1125,13 @@ function renderManager(){
     return q.q.toLowerCase().includes(kw)||q.o.some(x=>x.toLowerCase().includes(kw))||(q.vi||'').toLowerCase().includes(kw)||(q.topic||'').toLowerCase().includes(kw);
   });
   app.innerHTML=`
-    <div class="q-top"><div class="row"><button class="lnk" id="m-back">← Trang chủ</button><strong style="font-size:1.1rem">${esc(d.name)}</strong><span class="badge">${d.questions.length} câu</span><span class="sp"></span><button class="btn" id="m-bulk">📋 Nhập nhanh nhiều câu</button><button class="btn p" id="m-add">+ Thêm câu hỏi</button><button class="btn" id="m-play" ${d.questions.length?'':'disabled'}>▶ Làm bài</button></div></div>
+    <div class="q-top"><div class="row"><button class="lnk" id="m-back">← Trang chủ</button><strong style="font-size:1.1rem">${esc(d.name)}</strong><span class="badge">${d.questions.length} câu</span><span class="sp"></span><button class="btn d" id="m-del-all" ${d.questions.length?'':'disabled'}>🗑 Xóa tất cả</button><button class="btn" id="m-bulk">📋 Nhập nhanh nhiều câu</button><button class="btn p" id="m-add">+ Thêm câu hỏi</button><button class="btn" id="m-play" ${d.questions.length?'':'disabled'}>▶ Làm bài</button></div></div>
     <div class="m-bar"><input class="inp" id="m-search" style="flex:1;min-width:200px" placeholder="Tìm kiếm câu hỏi, đáp án, bản dịch..." value="${esc(st.search)}"><select class="sel" id="m-topic" style="width:auto;min-width:160px"><option value="ALL">Tất cả chủ đề</option>${topics.map(t=>`<option value="${esc(t)}" ${st.topic===t?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
-    <div class="q-list">${list.length?list.map((q,idx)=>`<div class="q-card"><div class="q-card-head"><span class="q-num">#${idx+1}</span><div class="q-card-txt"><div class="mut sm" style="font-weight:500;margin-bottom:2px">${esc(q.topic||'Chung')}${q.warn?' · <span class="warn">⚠ cần lưu ý</span>':''}</div><div>${esc(q.q)}${qDcTag(q,d)}</div></div><button class="lnk sm" data-eq="${q.id}" title="Sửa">✏️</button><button class="lnk sm d" data-dq="${q.id}" title="Xóa">🗑</button></div><div class="q-mini-opts">${q.o.map((opt,i)=>`<span class="${i===q.a?'ok':''}"><b>${LET[i]}.</b> ${esc(opt)}${i===q.a?' ✓':''}</span>`).join('')}</div>${q.vi||q.e?`<div class="mut sm">${q.vi?`<div><b>Dịch/Gợi ý:</b> ${esc(q.vi)}</div>`:''}${q.e?`<div><b>Giải thích:</b> ${esc(q.e)}</div>`:''}</div>`:''}</div>`).join(''):`<div class="empty-box"><p style="font-weight:600;color:var(--ink);margin-bottom:6px">${d.questions.length?'Không tìm thấy câu hỏi phù hợp':'Bộ đề này chưa có câu hỏi nào'}</p><p class="sm">Bấm <b>+ Thêm câu hỏi</b> để nhập từng câu hoặc <b>📋 Nhập nhanh</b> để dán nhiều câu cùng lúc.</p></div>`}</div>`;
-  $('#m-back').onclick=renderHome; $('#m-add').onclick=()=>openQuestionModal(d,null); $('#m-bulk').onclick=()=>openBulkModal(d); $('#m-play').onclick=()=>openStartModal(d.id);
+    <div class="q-list">${list.length?list.slice(0,st.mgrLimit||200).map((q,idx)=>`<div class="q-card"><div class="q-card-head"><span class="q-num">#${idx+1}</span><div class="q-card-txt"><div class="mut sm" style="font-weight:500;margin-bottom:2px">${esc(q.topic||'Chung')}${q.warn?' · <span class="warn">⚠ cần lưu ý</span>':''}</div><div>${esc(q.q)}${qDcTag(q,d)}</div></div><button class="lnk sm" data-eq="${q.id}" title="Sửa">✏️</button><button class="lnk sm d" data-dq="${q.id}" title="Xóa">🗑</button></div><div class="q-mini-opts">${q.o.map((opt,i)=>`<span class="${i===q.a?'ok':''}"><b>${LET[i]}.</b> ${esc(opt)}${i===q.a?' ✓':''}</span>`).join('')}</div>${q.vi||q.e?`<div class="mut sm">${q.vi?`<div><b>Dịch/Gợi ý:</b> ${esc(q.vi)}</div>`:''}${q.e?`<div><b>Giải thích:</b> ${esc(q.e)}</div>`:''}</div>`:''}</div>`).join('')+(list.length>(st.mgrLimit||200)?`<div class="row" style="justify-content:center;gap:10px;padding:10px 0"><button class="btn" id="m-more">Hiện thêm 200 câu (${Math.min(st.mgrLimit||200,list.length)}/${list.length})</button><button class="btn" id="m-all">Hiện tất cả ${list.length} câu</button></div>`:''):`<div class="empty-box"><p style="font-weight:600;color:var(--ink);margin-bottom:6px">${d.questions.length?'Không tìm thấy câu hỏi phù hợp':'Bộ đề này chưa có câu hỏi nào'}</p><p class="sm">Bấm <b>+ Thêm câu hỏi</b> để nhập từng câu hoặc <b>📋 Nhập nhanh</b> để dán nhiều câu cùng lúc.</p></div>`}</div>`;
+  $('#m-back').onclick=()=>{st.mgrLimit=200;renderHome();}; $('#m-add').onclick=()=>openQuestionModal(d,null); $('#m-bulk').onclick=()=>openBulkModal(d); $('#m-play').onclick=()=>openStartModal(d.id);
+  const delAll=$('#m-del-all'); if(delAll) delAll.onclick=()=>askConfirm('Xóa tất cả câu hỏi?','Xóa toàn bộ '+d.questions.length+' câu hỏi trong bộ đề "'+d.name+'"? Hành động này không thể hoàn tác.','Xóa tất cả',true,()=>{d.questions=[];d.wrong={};st.mgrLimit=200;save();toast('Đã xóa tất cả câu hỏi');renderManager();});
+  const mMore=$('#m-more'); if(mMore) mMore.onclick=()=>{st.mgrLimit=(st.mgrLimit||200)+200;renderManager();};
+  const mAll=$('#m-all'); if(mAll) mAll.onclick=()=>{st.mgrLimit=list.length;renderManager();};
   $('#m-search').oninput=e=>{st.search=e.target.value;renderManager();$('#m-search').focus();$('#m-search').setSelectionRange(st.search.length,st.search.length);};
   $('#m-topic').onchange=e=>{st.topic=e.target.value;renderManager();};
   app.querySelectorAll('[data-eq]').forEach(b=>b.onclick=()=>{const q=d.questions.find(x=>x.id===b.dataset.eq);if(q)openQuestionModal(d,q);});
@@ -1145,19 +1168,42 @@ function openQuestionModal(deck,q){
 
 function parseBulk(text,defaultTopic){
   const blocks=text.replace(/\r\n/g,'\n').trim().split(/\n\s*\n+/), res=[];
-  blocks.forEach(bl=>{
-    const lines=bl.split('\n').map(l=>l.trim()).filter(Boolean); if(lines.length<3)return;
-    let qLines=[], opts=[], ans=-1, vi='', ex='', tp=defaultTopic||'Chung';
-    lines.forEach(line=>{
+  const baseTp=defaultTopic||'Chung';
+  const flush=(qLines,opts,ans,vi,ex,tp)=>{
+    if(qLines.length&&opts.length>=2){
+      if(ans<0)ans=0;
+      res.push({id:uid(),topic:tp,q:qLines.join(' '),o:opts.slice(0,4),a:Math.min(ans,opts.length-1),vi,e:ex,warn:false});
+    }
+  };
+  for(let b=0;b<blocks.length;b++){
+    const lines=blocks[b].split('\n').map(l=>l.trim()).filter(Boolean);
+    if(lines.length<3) continue;
+    let qLines=[], opts=[], ans=-1, vi='', ex='', tp=baseTp;
+    for(let i=0;i<lines.length;i++){
+      const line=lines[i];
       const mOpt=line.match(/^(\*?)\s*([A-Da-d])[\.\)\:]\s*(.+)$/) || ((qLines.length||/^\*/.test(line)) ? line.match(/^(\*?)\s*([A-D])\s+(.+)$/) : null);
-      if(mOpt){if(mOpt[1]==='*')ans=opts.length;opts.push(mOpt[3].trim());}
-      else if(/^giải\s*thích\s*[:\-]/i.test(line)) ex=line.replace(/^giải\s*thích\s*[:\-]\s*/i,'').trim();
-      else if(/^(dịch|gợi\s*ý)\s*[:\-]/i.test(line)) vi=line.replace(/^(dịch|gợi\s*ý)\s*[:\-]\s*/i,'').trim();
-      else if(/^chủ\s*đề\s*[:\-]/i.test(line)) tp=line.replace(/^chủ\s*đề\s*[:\-]\s*/i,'').trim()||tp;
-      else if(!opts.length) qLines.push(line.replace(/^(câu\s*\d+[\.\:\)]\s*|\d+[\.\)]\s*)/i,''));
-    });
-    if(qLines.length&&opts.length>=2){if(ans<0)ans=0;res.push({id:uid(),topic:tp,q:qLines.join(' '),o:opts.slice(0,4),a:Math.min(ans,opts.length-1),vi,e:ex,warn:false});}
-  });
+      if(mOpt){
+        if(mOpt[1]==='*') ans=opts.length;
+        opts.push(mOpt[3].trim());
+      }else if(/^giải\s*thích\s*[:\-]/i.test(line)){
+        ex=line.replace(/^giải\s*thích\s*[:\-]\s*/i,'').trim();
+      }else if(/^(dịch|gợi\s*ý)\s*[:\-]/i.test(line)){
+        vi=line.replace(/^(dịch|gợi\s*ý)\s*[:\-]\s*/i,'').trim();
+      }else if(/^chủ\s*đề\s*[:\-]/i.test(line)){
+        const nextTp=line.replace(/^chủ\s*đề\s*[:\-]\s*/i,'').trim()||baseTp;
+        if(opts.length>=2){flush(qLines,opts,ans,vi,ex,tp); qLines=[]; opts=[]; ans=-1; vi=''; ex='';}
+        tp=nextTp;
+      }else{
+        const isNumQ=/^(câu\s*\d+[\.\:\)]\s*|\d+[\.\)]\s*)/i.test(line);
+        if(opts.length>=2 && (isNumQ || opts.length>=4)){
+          flush(qLines,opts,ans,vi,ex,tp);
+          qLines=[]; opts=[]; ans=-1; vi=''; ex=''; tp=baseTp;
+        }
+        if(!opts.length) qLines.push(line.replace(/^(câu\s*\d+[\.\:\)]\s*|\d+[\.\)]\s*)/i,''));
+      }
+    }
+    flush(qLines,opts,ans,vi,ex,tp);
+  }
   return res;
 }
 
@@ -1165,14 +1211,16 @@ function openBulkModal(deck){
   const sample=`Chủ đề: Ngữ pháp\nHe _____ tennis every Sunday.\nA. play\n*B. plays\nC. playing\nD. played\nDịch: Anh ấy chơi quần vợt mỗi Chủ nhật.\nGiải thích: Hiện tại đơn với chủ ngữ "He" thêm -s.\n\nWhat is the capital of Japan?\n*A. Tokyo\nB. Osaka\nC. Kyoto\nD. Seoul`;
   const o=document.createElement('div');o.className='ov';
   o.innerHTML=`<div class="md"><h3>Nhập nhanh nhiều câu hỏi</h3>
-    <div class="hint-box">Mỗi câu cách nhau 1 dòng trống. Thêm dấu * trước đáp án đúng (VD: *B. Đáp án đúng).\nCó thể thêm dòng "Dịch: ...", "Giải thích: ...", "Chủ đề: ..." nếu muốn.</div>
+    <div class="hint-box">Mỗi câu cách nhau 1 dòng trống. Thêm dấu * trước đáp án đúng (VD: *B. Đáp án đúng).\nCó thể thêm dòng "Dịch: ...", "Giải thích: ...", "Chủ đề: ..." nếu muốn. Hỗ trợ dán 2000+ câu cùng lúc.</div>
     <div class="fld"><label>Chủ đề mặc định</label><input class="inp" id="b-tp" value="Chung"></div>
     <div class="fld"><label>Dán danh sách câu hỏi vào đây</label><textarea class="ta" id="b-txt" style="min-height:200px" placeholder="Dán câu hỏi theo mẫu ở trên..."></textarea></div>
     <div class="row"><button class="lnk sm" id="b-sample">Điền mẫu thử</button><span class="mut sm" id="b-count">Nhận diện: 0 câu</span><span class="sp"></span><button class="btn" id="b-no">Hủy</button><button class="btn p" id="b-ok" disabled>Thêm vào bộ đề</button></div></div>`;
   document.body.appendChild(o);
   const close=()=>o.remove(); o.onclick=e=>{if(e.target===o)close();}; $('#b-no',o).onclick=close;
+  let bTimer=null;
   const update=()=>{const items=parseBulk($('#b-txt',o).value,$('#b-tp',o).value.trim());$('#b-count',o).textContent='Nhận diện: '+items.length+' câu hợp lệ';$('#b-ok',o).disabled=!items.length;return items;};
-  $('#b-txt',o).oninput=update; $('#b-tp',o).oninput=update;
+  const debUpdate=()=>{clearTimeout(bTimer);bTimer=setTimeout(update,160);};
+  $('#b-txt',o).oninput=debUpdate; $('#b-txt',o).onpaste=()=>setTimeout(update,20); $('#b-tp',o).oninput=debUpdate;
   $('#b-sample',o).onclick=()=>{$('#b-txt',o).value=sample;update();};
   $('#b-ok',o).onclick=()=>{const items=update();if(!items.length)return;deck.questions.push(...items);save();close();toast('Đã thêm '+items.length+' câu hỏi!');renderManager();};
 }
