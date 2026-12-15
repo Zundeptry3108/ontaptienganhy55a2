@@ -106,6 +106,8 @@ button{cursor:pointer;background:none;border:0}
 .meta{font-size:.82rem;color:var(--mut);margin-bottom:10px}
 .meta .w{color:var(--warn)}
 .qt{font-size:1.4rem;line-height:1.5;font-weight:600;margin-bottom:18px;letter-spacing:-.005em}
+.q-dc{display:inline-block;font-size:.78rem;font-weight:700;color:var(--acc);background:var(--accl);padding:2px 8px;border-radius:99px;margin-left:6px;vertical-align:middle;letter-spacing:0}
+.o.hint-ok{border-color:#16a34a;background:#f0fdf4;box-shadow:0 0 0 1px #16a34a inset}
 .blank{display:inline-block;min-width:64px;border-bottom:2.5px solid var(--acc);margin:0 3px}
 .fill{color:var(--ok);border-bottom:2px solid var(--ok)}
 .opts{display:grid;gap:9px}
@@ -239,12 +241,17 @@ details.i .in{padding:2px 4px 14px 28px}
 #fps-vignette.respawn{box-shadow:inset 0 0 130px 40px rgba(56,189,248,.85),inset 0 0 40px 10px rgba(224,242,254,.55)}
 #fps-vignette.shield{box-shadow:inset 0 0 55px 12px rgba(56,189,248,.42)}
 #fps-vignette.scope{background:radial-gradient(circle at center,transparent 20%,rgba(2,5,10,.96) 40%)}
-#fps-death-fx{position:absolute;inset:0;z-index:6;pointer-events:none;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px}
+#fps-death-fx{position:absolute;inset:0;z-index:20;pointer-events:auto;display:none;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;background:radial-gradient(circle at center,rgba(127,29,29,.42),rgba(9,9,15,.86) 72%);backdrop-filter:blur(6px)}
 #fps-death-fx.on{display:flex;animation:dfxIn .28s ease-out}
-@keyframes dfxIn{from{opacity:0;transform:scale(1.08)}to{opacity:1;transform:scale(1)}}
-.dfx-card{background:rgba(15,10,18,.82);border:1.5px solid rgba(248,113,113,.65);border-radius:16px;padding:16px 26px;backdrop-filter:blur(8px);box-shadow:0 16px 48px rgba(0,0,0,.65);min-width:250px}
-.dfx-title{font-size:1.45rem;font-weight:900;letter-spacing:.08em;color:#f87171;text-shadow:0 0 18px rgba(239,68,68,.75)}
-.dfx-sub{font-size:.86rem;color:#e2e8f0;margin-top:4px}
+@keyframes dfxIn{from{opacity:0;transform:scale(1.06)}to{opacity:1;transform:scale(1)}}
+.dfx-card{background:rgba(15,10,18,.92);border:1.5px solid rgba(248,113,113,.75);border-radius:18px;padding:24px 28px;box-shadow:0 20px 60px rgba(0,0,0,.8);max-width:380px;width:100%}
+.dfx-title{font-size:1.55rem;font-weight:900;letter-spacing:.06em;color:#f87171;text-shadow:0 0 22px rgba(239,68,68,.85)}
+.dfx-sub{font-size:.92rem;color:#e2e8f0;margin-top:8px}
+.dfx-acts{display:flex;gap:10px;justify-content:center;margin-top:18px;flex-wrap:wrap}
+.dfx-btn{flex:1;min-width:130px;padding:11px 16px;border-radius:10px;font-weight:800;font-size:.92rem;cursor:pointer;border:1.5px solid transparent;transition:transform .12s,opacity .12s}
+.dfx-btn:active{transform:scale(.97)}
+.dfx-btn.respawn{background:linear-gradient(135deg,#0ea5e9,#2563eb);color:#fff;box-shadow:0 6px 20px rgba(37,99,235,.4)}
+.dfx-btn.exit{background:rgba(30,41,59,.9);color:#f87171;border-color:rgba(248,113,113,.45)}
 .dfx-bar{height:6px;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden;margin-top:12px}
 .dfx-bar i{display:block;height:100%;background:linear-gradient(90deg,#ef4444,#38bdf8);transition:width .08s linear}
 #fps-respawn-tag{position:absolute;top:calc(68px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:6;pointer-events:none;display:none;background:rgba(8,47,73,.88);border:1.5px solid #38bdf8;color:#e0f2fe;padding:6px 16px;border-radius:99px;font-size:.82rem;font-weight:800;letter-spacing:.05em;box-shadow:0 0 22px rgba(56,189,248,.45)}
@@ -362,7 +369,7 @@ details.i .in{padding:2px 4px 14px 28px}
   <div id="fps-canvas-wrap"></div>
   <canvas id="fps-esp-canvas" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas>
   <div id="fps-vignette"></div>
-  <div id="fps-death-fx"><div class="dfx-card"><div class="dfx-title">💀 BẠN ĐÃ BỊ HẠ</div><div class="dfx-sub" id="dfx-sub">Đang hồi sinh...</div><div class="dfx-bar"><i id="dfx-prog" style="width:100%"></i></div></div></div>
+  <div id="fps-death-fx"><div class="dfx-card"><div class="dfx-title">💀 BẠN ĐÃ BỊ BẮN CHẾT</div><div class="dfx-sub" id="dfx-sub">Bạn muốn tiếp tục chiến đấu hay thoát game?</div><div class="dfx-acts"><button class="dfx-btn respawn" id="dfx-respawn">🔄 Hồi sinh</button><button class="dfx-btn exit" id="dfx-exit">🚪 Thoát game</button></div></div></div>
   <div id="fps-respawn-tag">⚡ ĐÃ HỒI SINH · KHIÊN BẢO VỆ</div>
   <div id="fps-scope-lines"></div>
   <div id="fps-xhair">
@@ -483,6 +490,19 @@ const uid=()=>'id_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
 const pct=(a,b)=>b?Math.round(a*100/b):0;
 const qH=q=>esc(q).replace(/_{3,}/g,'<span class="blank">&nbsp;</span>');
+function qDcNum(q,deck){
+  const m=q&&String(q.id||'').match(/_q(\d+)$/);
+  if(m) return m[1];
+  if(deck&&Array.isArray(deck.questions)){
+    const idx=deck.questions.indexOf(q);
+    if(idx>=0) return String(idx+1);
+  }
+  return '';
+}
+function qDcTag(q,deck){
+  const n=qDcNum(q,deck);
+  return n?` <span class="q-dc">(Câu ${n} đề cương ôn tập)</span>`:'';
+}
 function completed(q){
   const m=q.q.match(/_{3,}/g); if(!m) return null;
   const k=m.length; let parts=[q.o[q.a]];
@@ -1087,7 +1107,7 @@ function renderManager(){
   app.innerHTML=`
     <div class="q-top"><div class="row"><button class="lnk" id="m-back">← Trang chủ</button><strong style="font-size:1.1rem">${esc(d.name)}</strong><span class="badge">${d.questions.length} câu</span><span class="sp"></span><button class="btn" id="m-bulk">📋 Nhập nhanh nhiều câu</button><button class="btn p" id="m-add">+ Thêm câu hỏi</button><button class="btn" id="m-play" ${d.questions.length?'':'disabled'}>▶ Làm bài</button></div></div>
     <div class="m-bar"><input class="inp" id="m-search" style="flex:1;min-width:200px" placeholder="Tìm kiếm câu hỏi, đáp án, bản dịch..." value="${esc(st.search)}"><select class="sel" id="m-topic" style="width:auto;min-width:160px"><option value="ALL">Tất cả chủ đề</option>${topics.map(t=>`<option value="${esc(t)}" ${st.topic===t?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
-    <div class="q-list">${list.length?list.map((q,idx)=>`<div class="q-card"><div class="q-card-head"><span class="q-num">#${idx+1}</span><div class="q-card-txt"><div class="mut sm" style="font-weight:500;margin-bottom:2px">${esc(q.topic||'Chung')}${q.warn?' · <span class="warn">⚠ cần lưu ý</span>':''}</div><div>${esc(q.q)}</div></div><button class="lnk sm" data-eq="${q.id}" title="Sửa">✏️</button><button class="lnk sm d" data-dq="${q.id}" title="Xóa">🗑</button></div><div class="q-mini-opts">${q.o.map((opt,i)=>`<span class="${i===q.a?'ok':''}"><b>${LET[i]}.</b> ${esc(opt)}${i===q.a?' ✓':''}</span>`).join('')}</div>${q.vi||q.e?`<div class="mut sm">${q.vi?`<div><b>Dịch/Gợi ý:</b> ${esc(q.vi)}</div>`:''}${q.e?`<div><b>Giải thích:</b> ${esc(q.e)}</div>`:''}</div>`:''}</div>`).join(''):`<div class="empty-box"><p style="font-weight:600;color:var(--ink);margin-bottom:6px">${d.questions.length?'Không tìm thấy câu hỏi phù hợp':'Bộ đề này chưa có câu hỏi nào'}</p><p class="sm">Bấm <b>+ Thêm câu hỏi</b> để nhập từng câu hoặc <b>📋 Nhập nhanh</b> để dán nhiều câu cùng lúc.</p></div>`}</div>`;
+    <div class="q-list">${list.length?list.map((q,idx)=>`<div class="q-card"><div class="q-card-head"><span class="q-num">#${idx+1}</span><div class="q-card-txt"><div class="mut sm" style="font-weight:500;margin-bottom:2px">${esc(q.topic||'Chung')}${q.warn?' · <span class="warn">⚠ cần lưu ý</span>':''}</div><div>${esc(q.q)}${qDcTag(q,d)}</div></div><button class="lnk sm" data-eq="${q.id}" title="Sửa">✏️</button><button class="lnk sm d" data-dq="${q.id}" title="Xóa">🗑</button></div><div class="q-mini-opts">${q.o.map((opt,i)=>`<span class="${i===q.a?'ok':''}"><b>${LET[i]}.</b> ${esc(opt)}${i===q.a?' ✓':''}</span>`).join('')}</div>${q.vi||q.e?`<div class="mut sm">${q.vi?`<div><b>Dịch/Gợi ý:</b> ${esc(q.vi)}</div>`:''}${q.e?`<div><b>Giải thích:</b> ${esc(q.e)}</div>`:''}</div>`:''}</div>`).join(''):`<div class="empty-box"><p style="font-weight:600;color:var(--ink);margin-bottom:6px">${d.questions.length?'Không tìm thấy câu hỏi phù hợp':'Bộ đề này chưa có câu hỏi nào'}</p><p class="sm">Bấm <b>+ Thêm câu hỏi</b> để nhập từng câu hoặc <b>📋 Nhập nhanh</b> để dán nhiều câu cùng lúc.</p></div>`}</div>`;
   $('#m-back').onclick=renderHome; $('#m-add').onclick=()=>openQuestionModal(d,null); $('#m-bulk').onclick=()=>openBulkModal(d); $('#m-play').onclick=()=>openStartModal(d.id);
   $('#m-search').oninput=e=>{st.search=e.target.value;renderManager();$('#m-search').focus();$('#m-search').setSelectionRange(st.search.length,st.search.length);};
   $('#m-topic').onchange=e=>{st.topic=e.target.value;renderManager();};
@@ -1164,13 +1184,15 @@ function startQuiz(deck,ids,title,shuffleOpts){
   const perm={}; ids.forEach(id=>{const idx=[...Array(Q[id].o.length).keys()];perm[id]=shuffleOpts?shuffle(idx):idx;});
   st.S={deckId:deck.id,Q,ids,title,shuffleOpts,i:0,ans:{},perm,map:false,done:false,f:'all'}; renderQuiz();
 }
-function stats(S){let c=0,w=0,s=0;S.ids.forEach(id=>{const a=S.ans[id];if(a===undefined)return;if(a===-1)s++;else if(a===S.Q[id].a)c++;else w++;});return {c,w,s,left:S.ids.length-c-w-s};}
+function rightIdx(S,id){return S.fakeOk&&S.fakeOk[id]!==undefined?S.fakeOk[id]:S.Q[id].a;}
+function stats(S){let c=0,w=0,s=0;S.ids.forEach(id=>{const a=S.ans[id];if(a===undefined)return;if(a===-1)s++;else if(a===rightIdx(S,id))c++;else w++;});return {c,w,s,left:S.ids.length-c-w-s};}
 function renderQuiz(){
   const S=st.S,id=S.ids[S.i],q=S.Q[id],a=S.ans[id],x=stats(S),ans=a!==undefined,last=S.i===S.ids.length-1;
-  let h=`<div class="q-top"><div class="row"><button class="lnk" id="ex">← Thoát</button><span class="mut sm">${esc(S.title)}</span><span class="sp"></span><b>${S.i+1}<span class="mut">/${S.ids.length}</span></b><span class="sm"><span style="color:var(--ok)">✓${x.c}</span> <span style="color:var(--bad)">✗${x.w}</span>${x.s?' ⏭'+x.s:''}</span><button class="btn ${st.vi?'on':''}" id="tv" style="padding:5px 11px">🌐 Dịch</button><button class="lnk" id="mp">Bản đồ</button><button class="btn p" id="fin" style="padding:5px 13px">Nộp bài</button></div><div class="thin" style="margin-top:9px"><i style="width:${pct(S.i+1,S.ids.length)}%"></i></div>`;
-  if(S.map) h+=`<div class="pop" id="pop">${S.ids.map((z,i)=>{const v=S.ans[z],c=v===undefined?'':v===-1?'s':v===S.Q[z].a?'c':'w';return `<button class="${c} ${i===S.i?'cur':''}" data-j="${i}">${i+1}</button>`;}).join('')}</div>`;
-  h+=`</div><div class="q-main"><div class="q-left"><div class="meta">${esc(q.topic||'Chung')}${q.warn?' · <span class="w">⚠ cần lưu ý</span>':''}</div><div class="qt">${qH(q.q)}</div>${st.vi&&q.vi?`<div class="qv">${esc(q.vi)}</div>`:''}<div class="opts">`;
-  S.perm[id].forEach((oi,p)=>{let c='',mk='';if(ans){if(oi===q.a){c='r';mk='✓';}else if(a===oi){c='x';mk='✗';}}h+=`<button class="o ${c}" data-o="${oi}" ${ans?'disabled':''}><span class="l">${LET[p]}</span><span class="t">${esc(q.o[oi])}</span><b>${mk}</b></button>`;});
+  let h=`<div class="q-top"><div class="row"><button class="lnk" id="ex">← Thoát</button><span class="mut sm">${esc(S.title)}</span><span class="sp"></span><b id="q-cheat-trigger" style="cursor:pointer;user-select:none" title="Chạm 3 lần để mở Cheat Code">${S.i+1}<span class="mut">/${S.ids.length}</span></b><span class="sm"><span style="color:var(--ok)">✓${x.c}</span> <span style="color:var(--bad)">✗${x.w}</span>${x.s?' ⏭'+x.s:''}</span><button class="btn ${st.vi?'on':''}" id="tv" style="padding:5px 11px">🌐 Dịch</button><button class="lnk" id="mp">Bản đồ</button><button class="btn p" id="fin" style="padding:5px 13px">Nộp bài</button></div><div class="thin" style="margin-top:9px"><i style="width:${pct(S.i+1,S.ids.length)}%"></i></div>`;
+  if(S.map) h+=`<div class="pop" id="pop">${S.ids.map((z,i)=>{const v=S.ans[z],c=v===undefined?'':v===-1?'s':v===rightIdx(S,z)?'c':'w';return `<button class="${c} ${i===S.i?'cur':''}" data-j="${i}">${i+1}</button>`;}).join('')}</div>`;
+  h+=`</div><div class="q-main"><div class="q-left"><div class="meta">${esc(q.topic||'Chung')}${q.warn?' · <span class="w">⚠ cần lưu ý</span>':''}</div><div class="qt">${qH(q.q)}${qDcTag(q,getDeck(S.deckId))}</div>${st.vi&&q.vi?`<div class="qv">${esc(q.vi)}</div>`:''}<div class="opts">`;
+  const ra=rightIdx(S,id);
+  S.perm[id].forEach((oi,p)=>{let c='',mk='';if(ans){if(oi===ra){c='r';mk='✓';}else if(a===oi){c='x';mk='✗';}}else if(S.hint&&oi===q.a){c='hint-ok';mk='★';}h+=`<button class="o ${c}" data-o="${oi}" ${ans?'disabled':''}><span class="l">${LET[p]}</span><span class="t">${esc(q.o[oi])}</span><b>${mk}</b></button>`;});
   h+=`</div></div><div class="q-right">${ans?renderFeedback(q,a,S):'<div class="empty">Chọn một đáp án để xem<br>kết quả và giải thích chi tiết</div>'}</div></div><div class="q-nav"><button class="btn" id="pv" ${S.i?'':'disabled'}>‹ Trước</button><span class="sp"></span><span class="mut sm">A–D / 1–4 chọn · ←→ chuyển câu</span><span class="sp"></span>${ans?'':'<button class="btn" id="sk">Bỏ qua</button>'}<button class="btn p" id="nx">${last?'Xem kết quả':'Tiếp ›'}</button></div>`;
   app.innerHTML=h;
   app.querySelectorAll('.o').forEach(b=>b.onclick=()=>answer(+b.dataset.o));
@@ -1180,22 +1202,78 @@ function renderQuiz(){
   app.querySelectorAll('#pop button').forEach(b=>b.onclick=()=>{S.i=+b.dataset.j;S.map=false;renderQuiz();});
   $('#ex').onclick=()=>{if(Object.keys(S.ans).length)askConfirm('Thoát lượt làm bài?','Tiến độ lượt này chưa nộp sẽ không được lưu lại.','Thoát',false,renderHome);else renderHome();};
   $('#fin').onclick=finishQuiz;
+  {let qTaps=0,qTimer=null;const qt=$('#q-cheat-trigger');if(qt)qt.onclick=()=>{qTaps++;clearTimeout(qTimer);qTimer=setTimeout(()=>qTaps=0,1100);if(qTaps>=3){qTaps=0;openQuizCheat();}};}
 }
 function renderFeedback(q,a,S){
-  const ok=a===q.a,sk=a===-1,L=o=>LET[S.perm[q.id].indexOf(o)],comp=completed(q);
-  return `<div class="v ${sk?'sk':ok?'ok':'bad'}">${sk?`Đã bỏ qua — đáp án: ${L(q.a)}. ${esc(q.o[q.a])}`:ok?'✓ Chính xác':`✗ Chưa đúng — đáp án: ${L(q.a)}. ${esc(q.o[q.a])}`}</div><div class="blk"><div class="k">Đáp án đúng</div><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[q.a])+'</b>'}</div>${q.vi?`<div style="margin-top:4px">${esc(q.vi)}</div>`:''}</div>${q.e?`<div class="blk"><div class="k">Giải thích</div><div>${esc(q.e)}</div></div>`:''}<div class="blk"><div class="k">Các phương án</div><ul class="alist">${S.perm[q.id].map(o=>`<li class="${o===q.a?'r':o===a?'x':''}"><span class="m">${o===q.a?'✓':o===a?'✗':''}</span><span><b>${L(o)}.</b> ${esc(q.o[o])}${q.n&&q.n[o]?` — <span class="mut">${esc(q.n[o])}</span>`:''}</span></li>`).join('')}</ul></div>`;
+  const ra=rightIdx(S,q.id),ok=a===ra,sk=a===-1,L=o=>LET[S.perm[q.id].indexOf(o)],comp=ra===q.a?completed(q):'';
+  return `<div class="v ${sk?'sk':ok?'ok':'bad'}">${sk?`Đã bỏ qua — đáp án: ${L(ra)}. ${esc(q.o[ra])}`:ok?'✓ Chính xác':`✗ Chưa đúng — đáp án: ${L(ra)}. ${esc(q.o[ra])}`}</div><div class="blk"><div class="k">Đáp án đúng</div><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[ra])+'</b>'}</div>${q.vi?`<div style="margin-top:4px">${esc(q.vi)}</div>`:''}</div>${q.e?`<div class="blk"><div class="k">Giải thích</div><div>${esc(q.e)}</div></div>`:''}<div class="blk"><div class="k">Các phương án</div><ul class="alist">${S.perm[q.id].map(o=>`<li class="${o===ra?'r':o===a?'x':''}"><span class="m">${o===ra?'✓':o===a?'✗':''}</span><span><b>${L(o)}.</b> ${esc(q.o[o])}${q.n&&q.n[o]?` — <span class="mut">${esc(q.n[o])}</span>`:''}</span></li>`).join('')}</ul></div>`;
 }
-function answer(oi){const S=st.S,id=S.ids[S.i],d=getDeck(S.deckId);if(S.ans[id]!==undefined)return;S.ans[id]=oi;if(d){d.wrong=d.wrong||{};if(oi===S.Q[id].a)delete d.wrong[id];else d.wrong[id]=1;save();}renderQuiz();}
+function answer(oi){const S=st.S,id=S.ids[S.i],d=getDeck(S.deckId);if(S.ans[id]!==undefined)return;if(S.anyRight){S.fakeOk=S.fakeOk||{};S.fakeOk[id]=oi;}S.ans[id]=oi;if(d){d.wrong=d.wrong||{};if(oi===rightIdx(S,id))delete d.wrong[id];else d.wrong[id]=1;save();}renderQuiz();}
 function go(step){const S=st.S;S.i=Math.max(0,Math.min(S.ids.length-1,S.i+step));S.map=false;renderQuiz();}
 function doFinish(){const S=st.S;S.ids.forEach(id=>{if(S.ans[id]===undefined)S.ans[id]=-1;});S.done=true;S.f='all';renderResult();}
 function finishQuiz(){const x=stats(st.S);if(x.left)askConfirm('Nộp bài ngay?','Còn '+x.left+' câu chưa làm (sẽ tính là bỏ qua). Bạn vẫn muốn nộp bài?','Nộp bài',false,doFinish);else doFinish();}
+function runQuizCheat(raw){
+  const S=st.S; if(!S||S.done) return 'Chỉ dùng được khi đang làm bài!';
+  const code=(raw||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const d=getDeck(S.deckId);
+  if(code==='Y55AUTO'||code==='AUTO100'||code==='FULL'||code==='WINALL'){
+    S.ids.forEach(id=>{S.ans[id]=S.Q[id].a; if(d&&d.wrong)delete d.wrong[id];});
+    save(); S.done=true; S.f='all'; renderResult(); return 'OK';
+  }
+  if(code==='Y55FILL'||code==='FILL'||code==='AUTONOW'){
+    S.ids.forEach(id=>{if(S.ans[id]===undefined){S.ans[id]=S.Q[id].a; if(d&&d.wrong)delete d.wrong[id];}});
+    save(); S.i=S.ids.length-1; renderQuiz(); return 'OK';
+  }
+  if(code==='Y55HINT'||code==='HINT'){
+    S.hint=!S.hint; renderQuiz(); return 'OK';
+  }
+  if(code==='Y55ANY'||code==='ANY'||code==='ALLRIGHT'){
+    S.anyRight=!S.anyRight; renderQuiz(); return 'OK';
+  }
+  if(code==='Y55SKIP'||code==='SKIPALL'){
+    doFinish(); return 'OK';
+  }
+  return 'Mã không hợp lệ! Thử: Y55AUTO, Y55ANY, Y55FILL, Y55HINT, Y55SKIP';
+}
+function openQuizCheat(){
+  const S=st.S; if(!S||S.done) return;
+  const o=document.createElement('div'); o.className='ov';
+  o.innerHTML=`<div class="mdl" style="max-width:440px">
+    <div style="font-size:.75rem;letter-spacing:.1em;color:var(--acc);font-weight:700;margin-bottom:4px">CHEAT CODE ÔN TẬP</div>
+    <h3 style="margin-bottom:6px">Làm nhanh bài trắc nghiệm</h3>
+    <p class="mut sm" style="margin-bottom:12px">Nhập mã hoặc bấm trực tiếp nút bên dưới để chạy ngay.</p>
+    <div class="row" style="gap:8px;margin-bottom:10px">
+      <input class="inp" id="qc-inp" type="text" placeholder="Ví dụ: Y55AUTO" autocomplete="off" style="flex:1;text-transform:uppercase">
+      <button class="btn p" id="qc-go">Chạy mã</button>
+    </div>
+    <div id="qc-err" style="color:var(--bad);font-size:.82rem;min-height:18px;margin-bottom:8px"></div>
+    <div style="display:grid;gap:8px;margin-bottom:12px">
+      <button class="btn p" data-qc="Y55AUTO" style="justify-content:space-between"><span>⚡ Đúng hết &amp; Nộp bài ngay</span><code style="font-size:.75rem;opacity:.9">Y55AUTO</code></button>
+      <button class="btn ${S.anyRight?'on':''}" data-qc="Y55ANY" style="justify-content:space-between"><span>🎯 Chọn cái nào cũng đúng (${S.anyRight?'Đang BẬT':'Đang TẮT'})</span><code style="font-size:.75rem">Y55ANY</code></button>
+      <button class="btn" data-qc="Y55FILL" style="justify-content:space-between"><span>✅ Điền đúng hết (chưa nộp)</span><code style="font-size:.75rem">Y55FILL</code></button>
+      <button class="btn ${S.hint?'on':''}" data-qc="Y55HINT" style="justify-content:space-between"><span>★ Hiện dấu đáp án đúng (${S.hint?'Đang BẬT':'Đang TẮT'})</span><code style="font-size:.75rem">Y55HINT</code></button>
+      <button class="btn" data-qc="Y55SKIP" style="justify-content:space-between"><span>⏭ Bỏ qua hết &amp; Nộp ngay</span><code style="font-size:.75rem">Y55SKIP</code></button>
+    </div>
+    <div class="row"><span class="mut sm">Mẹo: Chạm 3 lần vào <b>${S.i+1}/${S.ids.length}</b> hoặc nhấn <b>Ctrl+Shift+C</b></span><span class="sp"></span><button class="btn" id="qc-no">Đóng</button></div>
+  </div>`;
+  document.body.appendChild(o);
+  const close=()=>o.remove();
+  o.onclick=e=>{if(e.target===o)close();};
+  $('#qc-no',o).onclick=close;
+  const inp=$('#qc-inp',o), err=$('#qc-err',o);
+  const exec=code=>{const r=runQuizCheat(code); if(r==='OK')close(); else{err.textContent=r; inp.select();}};
+  $('#qc-go',o).onclick=()=>exec(inp.value);
+  inp.onkeydown=e=>{if(e.key==='Enter')exec(inp.value); if(e.key==='Escape')close();};
+  o.querySelectorAll('[data-qc]').forEach(b=>b.onclick=()=>exec(b.dataset.qc));
+  setTimeout(()=>inp.focus(),20);
+}
 function renderResult(){
   const S=st.S,d=getDeck(S.deckId),r=stats(S),n=S.ids.length,p=pct(r.c,n),col=p>=80?'var(--ok)':p>=60?'#c98a00':'var(--bad)';
-  const by={};S.ids.forEach(id=>{const q=S.Q[id],tp=q.topic||'Chung';(by[tp]=by[tp]||{c:0,n:0}).n++;if(S.ans[id]===q.a)by[tp].c++;});
-  const wr=S.ids.filter(id=>S.ans[id]!==S.Q[id].a),ks=Object.keys(by);
+  const by={};S.ids.forEach(id=>{const q=S.Q[id],tp=q.topic||'Chung';(by[tp]=by[tp]||{c:0,n:0}).n++;if(S.ans[id]===rightIdx(S,id))by[tp].c++;});
+  const wr=S.ids.filter(id=>S.ans[id]!==rightIdx(S,id)),ks=Object.keys(by);
   let h=`<div class="q-top"><div class="row"><button class="lnk" id="hm">← Trang chủ</button><span class="mut sm">Bảng điểm · ${esc(S.title)}</span><span class="sp"></span><button class="btn sm" id="r-mng">✏️ Sửa bộ đề</button></div></div><div class="r-main"><div class="r-left"><div class="big" style="color:${col}">${p}%</div><div class="mut sm" style="margin-top:4px">${r.c}/${n} câu đúng</div><div class="cnt"><div class="g"><b>${r.c}</b>Đúng</div><div class="r"><b>${r.w}</b>Sai</div><div><b>${r.s}</b>Bỏ qua</div></div><div style="display:grid;gap:8px;margin-bottom:18px"><button class="btn p" id="rw" ${wr.length?'':'disabled'}>Làm lại ${wr.length} câu chưa đúng</button><button class="btn" id="ra">Làm lại cả lượt</button></div>${ks.length>1?ks.map(k=>{const v=by[k],pp=pct(v.c,v.n);return `<div class="tb"><b style="color:var(--acc)">${esc(k)}</b><div class="thin" style="background:#e9e9e4"><i style="width:${pp}%;background:${pp>=80?'var(--ok)':pp>=60?'#c98a00':'var(--bad)'}"></i></div><span class="mut">${v.c}/${v.n}</span></div>`;}).join(''):''}</div><div class="r-right"><div class="flt">${[['all','Tất cả '+n],['c','Đúng '+r.c],['w','Sai '+r.w],['s','Bỏ qua '+r.s]].map(([k,l])=>`<button data-f="${k}" class="${S.f===k?'on':''}">${l}</button>`).join('')}</div><div class="lst">`;
-  S.ids.forEach((id,i)=>{const q=S.Q[id],a=S.ans[id],k=a===-1?'s':a===q.a?'c':'w';if(S.f!=='all'&&S.f!==k)return;const comp=completed(q);
-    h+=`<details class="i ${k}"><summary><b>${k==='c'?'✓':k==='w'?'✗':'–'}</b><span><span class="mut">${i+1}.</span> ${esc(q.q).replace(/_{3,}/g,'____')}</span></summary><div class="in"><div class="blk"><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[q.a])+'</b>'}</div>${q.vi?`<div>${esc(q.vi)}</div>`:''}</div>${q.e?`<div class="blk"><div class="k">Giải thích</div>${esc(q.e)}</div>`:''}<ul class="alist">${q.o.map((o,idx)=>`<li class="${idx===q.a?'r':idx===a?'x':''}"><span class="m">${idx===q.a?'✓':idx===a?'✗':''}</span><span><b>${LET[idx]}.</b> ${esc(o)}</span></li>`).join('')}</ul></div></details>`;});
+  S.ids.forEach((id,i)=>{const q=S.Q[id],a=S.ans[id],ra=rightIdx(S,id),k=a===-1?'s':a===ra?'c':'w';if(S.f!=='all'&&S.f!==k)return;const comp=ra===q.a?completed(q):'';
+    h+=`<details class="i ${k}"><summary><b>${k==='c'?'✓':k==='w'?'✗':'–'}</b><span><span class="mut">${i+1}.</span> ${esc(q.q).replace(/_{3,}/g,'____')}${qDcTag(q,d)}</span></summary><div class="in"><div class="blk"><div class="en">${comp||esc(q.q)+' → <b class="fill">'+esc(q.o[ra])+'</b>'}</div>${q.vi?`<div>${esc(q.vi)}</div>`:''}</div>${q.e?`<div class="blk"><div class="k">Giải thích</div>${esc(q.e)}</div>`:''}<ul class="alist">${q.o.map((o,idx)=>`<li class="${idx===ra?'r':idx===a?'x':''}"><span class="m">${idx===ra?'✓':idx===a?'✗':''}</span><span><b>${LET[idx]}.</b> ${esc(o)}</span></li>`).join('')}</ul></div></details>`;});
   h+='</div></div></div>'; app.innerHTML=h;
   $('#hm').onclick=renderHome; $('#r-mng').onclick=()=>{st.deckId=S.deckId;renderManager();};
   $('#rw').onclick=()=>d&&startQuiz(d,shuffle(wr),d.name+' · Làm lại câu sai',S.shuffleOpts);
@@ -1879,6 +1957,8 @@ const FPS=(()=>{
     $('#fps-cfg-btn').onclick=()=>openControlsModal();
     $('#fps-pause').onclick=()=>{if(running)showPause(); else if(hp>0)resumeGame();};
     $('#fps-exit').onclick=close;
+    $('#dfx-respawn').onclick=doPlayerRespawn;
+    $('#dfx-exit').onclick=close;
     document.querySelectorAll('[data-wp]').forEach(b=>b.onclick=()=>selectSlot(+b.dataset.wp));
 
     // Smooth 360 Virtual Thumb Joystick
@@ -2134,16 +2214,29 @@ const FPS=(()=>{
     shockRings.push({ring,colMesh,age:0,dur:dur||0.65,maxR:maxR||3.0});
   }
   function triggerDeathFx(dur,reason){
-    respawnTimer=dur; deathMax=dur; deathAnim=0; deathReason=reason||'Bạn đã bị hạ';
+    respawnTimer=Math.max(dur||3,99999); deathMax=dur||3; deathAnim=0; deathReason=reason||'Bạn đã bị bắn chết';
     spawnShield=0; spawnFx=0;
     SFX.death();
     toggleZoom(false);
-    const cw=$('#fps-canvas-wrap'), vig=$('#fps-vignette'), dfx=$('#fps-death-fx'), rt=$('#fps-respawn-tag');
+    try{if(document.pointerLockElement) document.exitPointerLock();}catch(e){}
+    const cw=$('#fps-canvas-wrap'), vig=$('#fps-vignette'), dfx=$('#fps-death-fx'), rt=$('#fps-respawn-tag'), sub=$('#dfx-sub');
     if(cw) cw.classList.add('dead');
     if(vig){vig.classList.remove('respawn','shield'); vig.classList.add('dead');}
+    if(sub) sub.textContent=deathReason;
     if(dfx) dfx.classList.add('on');
     if(rt) rt.classList.remove('on');
     if(pos) spawnRing(pos,0xef4444,3.4,0.7,false);
+  }
+  function doPlayerRespawn(){
+    if(respawnTimer<=0||matchOver) return;
+    respawnTimer=0; hp=100; stance='stand'; curEyeH=1.75; velY=0; grounded=true;
+    const sp=getRandomSpawnPos();
+    pos.set(sp.x,1.75,sp.z); yaw=sp.yaw; pitch=0;
+    triggerRespawnFx(pos);
+    if(mode==='online'){if(playersMeta[myNetId])playersMeta[myNetId].alive=true; sendNet({t:'respawn'}); if(netTransport==='firebase')fbPushMe();}
+    addKillFeed('⚡ ĐÃ HỒI SINH NGẪU NHIÊN!',false);
+    updateHud();
+    requestMouseLock();
   }
   function triggerRespawnFx(spPos){
     deathAnim=0; spawnShield=2.2; spawnFx=0.7;
@@ -2278,7 +2371,7 @@ const FPS=(()=>{
       }else if(msg.t==='shot'){
         addTracer(new THREE.Vector3(msg.fx,msg.fy,msg.fz),new THREE.Vector3(msg.tx,msg.ty,msg.tz),msg.col||0xf43f5e);
       }else if(msg.t==='hit'){
-        if(msg.toId===myNetId) handleIncomingHit(fromId,msg.dmg,msg.hs);
+        if((msg.toId||msg._to)===myNetId) handleIncomingHit(fromId,msg.dmg,msg.hs);
       }else if(msg.t==='died'){
         if(playersMeta[msg.victimId]) playersMeta[msg.victimId].deaths++;
         if(playersMeta[msg.killerId]) playersMeta[msg.killerId].kills++;
@@ -2302,7 +2395,7 @@ const FPS=(()=>{
       }
     }else{
       if(msg.t==='hit'){
-        if(msg.toId===myNetId) handleIncomingHit(fromId,msg.dmg,msg.hs);
+        if((msg.toId||msg._to)===myNetId) handleIncomingHit(fromId,msg.dmg,msg.hs);
         return;
       }
       if(msg.t==='respawn'){
@@ -2341,7 +2434,7 @@ const FPS=(()=>{
     const data={
       id:myNetId, name:me.name||myNick, team:me.team||'ffa',
       kills:me.kills||0, deaths:me.deaths||0, alive:hp>0&&respawnTimer<=0,
-      x:+(pos?pos.x:0).toFixed(2), y:+(pos?pos.y:1.75).toFixed(2), z:+(pos?pos.z:0).toFixed(2),
+      x:+(pos?pos.x:0).toFixed(2), y:+Math.max(0,(pos?pos.y-curEyeH:0)).toFixed(2), z:+(pos?pos.z:0).toFixed(2),
       yaw:+(yaw||0).toFixed(3), st:stance||'stand', ts:Date.now()
     };
     fetch(fbRoomBase+'/players/'+myNetId+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}).catch(()=>{});
@@ -2366,7 +2459,7 @@ const FPS=(()=>{
           const rp=ensureRemotePlayer(pid,p.name||'Đối thủ',p.team||'ffa');
           if(!existed) addChat('',(p.name||'Người chơi')+' đã vào phòng!',true);
           if(rp){
-            rp.targetPos.set(Number(p.x)||0,Number(p.y)||1.75,Number(p.z)||0);
+            rp.targetPos.set(Number(p.x)||0,Number(p.y)||0,Number(p.z)||0);
             rp.targetYaw=Number(p.yaw)||0;
             rp.stance=p.st||'stand';
             rp.alive=p.alive!==false;
@@ -2579,7 +2672,7 @@ const FPS=(()=>{
             anyHit=true; if(isHs)anyHs=true;
             if(rp) rp.flash=0.14;
             spawnParticles(h.point,isHs?0xfbbf24:0x38bdf8,isHs?10:6);
-            if(isHost) sendToPeer(tid,{t:'hit',fromId:myNetId,dmg,hs:isHs});
+            if(isHost) sendToPeer(tid,{t:'hit',toId:tid,fromId:myNetId,dmg,hs:isHs});
             else sendNet({t:'hit',toId:tid,fromId:myNetId,dmg,hs:isHs});
           }
         }else if(h.object.userData.enemy){
@@ -2638,7 +2731,7 @@ const FPS=(()=>{
       $('#hud-left').textContent='CÒN '+enemies.length+' BOT';
       $('#hud-net').style.display='none';
     }
-    $('#hud-hp-txt').textContent=respawnTimer>0?('HỒI SINH '+Math.ceil(respawnTimer)+'s'):(Math.max(0,Math.ceil(hp))+' / 100');
+    $('#hud-hp-txt').textContent=respawnTimer>0?'ĐÃ BỊ HẠ':(Math.max(0,Math.ceil(hp))+' / 100');
     const bar=$('#hud-hp-bar'); bar.classList.toggle('low',hp<=30); bar.firstElementChild.style.width=Math.max(0,hp)+'%';
 
     const stEl=$('#hud-stance');
@@ -2774,19 +2867,8 @@ const FPS=(()=>{
       }
 
       if(respawnTimer>0){
-        respawnTimer-=dt; sprinting=false;
-        deathAnim=Math.min(1,deathAnim+dt*2.4);
-        const sub=$('#dfx-sub'), bar=$('#dfx-prog');
-        if(sub) sub.textContent=deathReason+' · Hồi sinh sau '+Math.max(0,respawnTimer).toFixed(1)+'s';
-        if(bar) bar.style.width=Math.max(0,Math.min(100,(respawnTimer/Math.max(0.1,deathMax))*100))+'%';
-        if(respawnTimer<=0){
-          respawnTimer=0; hp=100; stance='stand'; curEyeH=1.75; velY=0; grounded=true;
-          const sp=getRandomSpawnPos();
-          pos.set(sp.x,1.75,sp.z); yaw=sp.yaw; pitch=0;
-          triggerRespawnFx(pos);
-          if(mode==='online') sendNet({t:'respawn'});
-          addKillFeed('⚡ ĐÃ HỒI SINH NGẪU NHIÊN!',false);
-        }
+        sprinting=false;
+        deathAnim=Math.min(1,deathAnim+dt*2.8);
         updateHud();
       }else{
         const fwd=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
@@ -2931,10 +3013,10 @@ const FPS=(()=>{
         const dMoved=rp.group.position.distanceTo(rp.targetPos);
         rp.group.position.lerp(rp.targetPos,Math.min(1,dt*14));
         rp.group.rotation.y=rp.targetYaw+Math.PI;
-        rp.group.visible=rp.alive;
-        const rst=rp.stance||'stand';
-        const targetPitch=rst==='prone'?-Math.PI/2.15:0;
-        const targetBodyY=rst==='prone'?0.22:(rst==='crouch'?-0.42:0);
+        rp.group.visible=true;
+        const rst=rp.alive?(rp.stance||'stand'):'dead';
+        const targetPitch=rst==='dead'?-Math.PI/2:(rst==='prone'?-Math.PI/2.15:0);
+        const targetBodyY=rst==='dead'?0.22:(rst==='prone'?0.22:(rst==='crouch'?-0.42:0));
         rp.bodyRoot.rotation.x+=(targetPitch-rp.bodyRoot.rotation.x)*Math.min(1,dt*12);
         rp.bodyRoot.position.y+=(targetBodyY-rp.bodyRoot.position.y)*Math.min(1,dt*12);
         if(dMoved>0.03){rp.walkT+=dt*11; rp.legL.rotation.x=Math.sin(rp.walkT)*0.55; rp.legR.rotation.x=-Math.sin(rp.walkT)*0.55;}
@@ -3218,14 +3300,15 @@ const FPS=(()=>{
       const killerName=(playersMeta[fromId]&&playersMeta[fromId].name)||'Đối thủ';
       triggerDeathFx(3.0,'Bị '+killerName+' hạ'+(hs?' (Headshot)':''));
       addKillFeed('💀 Bị '+killerName+' hạ! Hồi sinh sau 3s...',false);
+      if(playersMeta[myNetId]){playersMeta[myNetId].deaths=(playersMeta[myNetId].deaths||0)+1; playersMeta[myNetId].alive=false;}
       if(isHost){
-        if(playersMeta[myNetId]) playersMeta[myNetId].deaths++;
-        if(playersMeta[fromId]) playersMeta[fromId].kills++;
+        if(playersMeta[fromId]) playersMeta[fromId].kills=(playersMeta[fromId].kills||0)+1;
         sendNet({t:'killEvent',killerId:fromId,victimId:myNetId,hs,players:playersMeta});
         renderScoreboard(); checkOnlineWin();
       }else{
         sendNet({t:'died',killerId:fromId,victimId:myNetId,hs});
       }
+      if(netTransport==='firebase') fbPushMe();
     }
     updateHud();
   }
@@ -3543,7 +3626,7 @@ const FPS=(()=>{
     mode='online'; matchOver=false; clearEntities(); buildArena(curMap);
     const sp=getRandomSpawnPos();
     pos=new THREE.Vector3(sp.x,1.75,sp.z);
-    yaw=sp.yaw; pitch=0; velY=0; grounded=true; respawnTimer=0; hp=100;
+    yaw=sp.yaw; pitch=0; velY=0; grounded=true; respawnTimer=0; spawnShield=0; spawnFx=0; hp=100;
     resetMatchWeapons();
     $('#fps-chat-log').innerHTML='';
     $('#fps-screen').classList.add('hide'); running=true; updateHud(); syncLockUI();
@@ -3880,6 +3963,7 @@ const FPS=(()=>{
 
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='g'){e.preventDefault(); if(FPS.isOpen())FPS.close(); else openSecretGate(); return;}
+  if(e.ctrlKey&&e.shiftKey&&e.key.toLowerCase()==='c'){if(st.S&&!st.S.done&&!FPS.isOpen()){e.preventDefault(); if(!document.querySelector('.ov'))openQuizCheat();} return;}
   if(FPS.isOpen()||document.querySelector('.ov')) return;
   const tag=(e.target&&e.target.tagName)||''; if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT') return;
   const S=st.S; if(!S||S.done||e.ctrlKey||e.metaKey||e.altKey) return;
