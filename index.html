@@ -542,7 +542,7 @@ try{
       const isOldSample=d=>(d.id==='deck_basic'&&d.questions.length===3&&d.questions[0]&&d.questions[0].id==='q_a1')||(d.id==='deck_med'&&d.questions.length===3&&d.questions[0]&&d.questions[0].id==='q_b1');
       if(db.decks.some(isOldSample)) db.decks=db.decks.filter(d=>!isOldSample(d));
       defs.forEach((def,idx)=>{
-        if(!db.decks.some(d=>d.id===def.id)) db.decks.splice(idx,0,def);
+        if(!db.decks.some(d=>d.id===def.id) && !(Array.isArray(db.deletedDecks)&&db.deletedDecks.includes(def.id))) db.decks.splice(idx,0,def);
       });
     }
   }
@@ -552,6 +552,7 @@ if(!Array.isArray(db.exams)) db.exams=[];
 if(!Array.isArray(db.alerts)) db.alerts=[];
 if(!Array.isArray(db.deletedScores)) db.deletedScores=[];
 if(!Array.isArray(db.deletedExams)) db.deletedExams=[];
+if(!Array.isArray(db.deletedDecks)) db.deletedDecks=[];
 const PASS_KEY='study_admin_pass_v1', SNAME_KEY='study_last_student_name_v1', WH_KEY='study_admin_webhook_v1';
 function loadWebhookCfg(){try{return JSON.parse(localStorage.getItem(WH_KEY)||'{}')||{};}catch(e){return {};}}
 function saveWebhookCfg(c){try{localStorage.setItem(WH_KEY,JSON.stringify(c||{}));}catch(e){}}
@@ -961,7 +962,7 @@ const WEB_SYNC=(()=>{
     clearTimeout(fbPushTimer);
     const run=async()=>{
       try{
-        const res=await fetch(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,updatedAt:Date.now(),decks:db.decks,scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[]})});
+        const res=await fetch(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({v:1,updatedAt:Date.now(),decks:db.decks,deletedDecks:db.deletedDecks||[],scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[]})});
         if(res.ok){fbOk=true; if(st.view==='home') renderHome();}
       }catch(e){fbOk=false;}
     };
@@ -993,6 +994,11 @@ const WEB_SYNC=(()=>{
   }
   function mergeExtras(inc){
     if(!inc||typeof inc!=='object') return;
+    if(Array.isArray(inc.deletedDecks)){
+      db.deletedDecks=Array.from(new Set([...(db.deletedDecks||[]),...inc.deletedDecks])).slice(-1000);
+      const deletedDecks=new Set(db.deletedDecks);
+      db.decks=(db.decks||[]).filter(d=>!deletedDecks.has(d.id));
+    }
     if(Array.isArray(inc.deletedScores)){
       const ds=new Set([...(db.deletedScores||[]),...inc.deletedScores]);
       db.deletedScores=Array.from(ds).slice(-500);
@@ -1032,7 +1038,14 @@ const WEB_SYNC=(()=>{
   function mergeDecks(incoming,replace,silent,incUsers,incPerms,extras){
     if(incUsers||incPerms) AUTH.mergeUsers(incUsers,incPerms);
     if(extras) mergeExtras(extras);
+    if(!Array.isArray(db.deletedDecks)) db.deletedDecks=[];
+    if(extras && Array.isArray(extras.deletedDecks)){
+      db.deletedDecks=Array.from(new Set([...db.deletedDecks,...extras.deletedDecks])).slice(-1000);
+    }
+    const deletedDeckSet=new Set(db.deletedDecks);
+    db.decks=db.decks.filter(d=>!deletedDeckSet.has(d.id));
     if(!Array.isArray(incoming)) return;
+    incoming=incoming.filter(d=>d && d.id && !deletedDeckSet.has(d.id));
     if(replace){
       db.decks=incoming;
     }else{
@@ -1073,13 +1086,29 @@ const WEB_SYNC=(()=>{
   function broadcast(){
     const users=AUTH.loadUsers(), rolePerms=AUTH.loadRolePerms();
     const scores=db.scores||[], exams=db.exams||[], deletedScores=db.deletedScores||[], deletedExams=db.deletedExams||[];
-    const payload={t:'sync_db',decks:db.decks,scores,exams,deletedScores,deletedExams,users,rolePerms,ts:Date.now()};
+    const payload={t:'sync_db',decks:db.decks,deletedDecks:db.deletedDecks||[],scores,exams,deletedScores,deletedExams,users,rolePerms,ts:Date.now()};
     if(bc){try{bc.postMessage(payload);}catch(e){}}
     sConns.forEach(c=>{if(c.open){try{c.send(payload);}catch(e){}}});
     if(syncMqtt&&syncMqtt.connected&&syncMqttTopic){
-      try{syncMqtt.publish(syncMqttTopic,JSON.stringify({t:'sync_db',_from:syncClientId,decks:compactSyncDecks(),scores,exams,deletedScores,deletedExams,users,rolePerms,ts:Date.now()}),{qos:0});}catch(e){}
+      try{syncMqtt.publish(syncMqttTopic,JSON.stringify({t:'sync_db',_from:syncClientId,decks:compactSyncDecks(),deletedDecks:db.deletedDecks||[],scores,exams,deletedScores,deletedExams,users,rolePerms,ts:Date.now()}),{qos:0});}catch(e){}
     }
     if(autoCfg.enabled && autoCfg.fbUrl) pushFirebase(false);
+  }
+
+  function receiveAlert(al){
+    if(!al || !al.id) return;
+    db.alerts=db.alerts||[];
+    if(db.alerts.some(x=>x.id===al.id)) return;
+    db.alerts.unshift(al);
+    if(db.alerts.length>200) db.alerts=db.alerts.slice(0,200);
+    save(true);
+    const eventName=al.name||'Thí sinh';
+    const examName=al.examTitle||'Bài thi';
+    sendWebhook(`🚨 [CẢNH BÁO THI] ${eventName} (${examName})\\n• Sự kiện: ${al.msg||'Phát hiện vi phạm chống gian lận'}\\n• Lần cảnh báo: ${al.count||1}/5\\n• Lúc: ${new Date(al.ts||Date.now()).toLocaleString('vi-VN')}`);
+    if(st.view==='scores'){
+      toast('🚨 '+eventName+': '+(al.msg||'Vi phạm chống gian lận'));
+      renderScoreboard();
+    }
   }
 
   function cleanup(){
@@ -1100,7 +1129,7 @@ const WEB_SYNC=(()=>{
       mc.on('connect',()=>{
         mc.subscribe(topic,{qos:0},err=>{
           if(!err){
-            try{mc.publish(topic,JSON.stringify({t:'sync_req',_from:syncClientId,decks:compactSyncDecks(),scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[],users:AUTH.loadUsers(),rolePerms:AUTH.loadRolePerms(),ts:Date.now()}),{qos:0});}catch(e){}
+            try{mc.publish(topic,JSON.stringify({t:'sync_req',_from:syncClientId,decks:compactSyncDecks(),deletedDecks:db.deletedDecks||[],scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[],users:AUTH.loadUsers(),rolePerms:AUTH.loadRolePerms(),ts:Date.now()}),{qos:0});}catch(e){}
             if(onStatus) onStatus('🟢 Tự động đồng bộ Live đa thiết bị kênh '+ch+' (Cloud Relay + P2P)');
           }
         });
@@ -1121,20 +1150,14 @@ const WEB_SYNC=(()=>{
             if(st.view==='home') renderHome();
             else if(st.view==='scores') renderScoreboard();
           }else if(msg.t==='cheat_alert'&&msg.alert){
-            db.alerts=db.alerts||[];
-            if(!db.alerts.some(x=>x.id===msg.alert.id)){
-              db.alerts.unshift(msg.alert);
-              if(db.alerts.length>200) db.alerts=db.alerts.slice(0,200);
-              save(true);
-              if(st.view==='scores'){toast('🚨 '+msg.alert.name+': '+msg.alert.msg); renderScoreboard();}
-            }
+            receiveAlert(msg.alert);
           }else if(msg.t==='sync_db'&&Array.isArray(msg.decks)){
             mergeDecks(msg.decks,false,false,msg.users,msg.rolePerms,msg);
             if(st.view==='scores') renderScoreboard();
             if(onStatus) onStatus('🟢 Đã đồng bộ Live lúc '+lastSyncTime);
           }else if(msg.t==='sync_req'&&Array.isArray(msg.decks)){
             mergeDecks(msg.decks,false,true,msg.users,msg.rolePerms,msg);
-            mc.publish(topic,JSON.stringify({t:'sync_db',_from:syncClientId,decks:compactSyncDecks(),scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[],users:AUTH.loadUsers(),rolePerms:AUTH.loadRolePerms(),ts:Date.now()}),{qos:0});
+            mc.publish(topic,JSON.stringify({t:'sync_db',_from:syncClientId,decks:compactSyncDecks(),deletedDecks:db.deletedDecks||[],scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[],users:AUTH.loadUsers(),rolePerms:AUTH.loadRolePerms(),ts:Date.now()}),{qos:0});
           }
         }catch(e){}
       });
@@ -1145,10 +1168,10 @@ const WEB_SYNC=(()=>{
     sConns.push(c);
     c.on('open',()=>{
       if(sHost){
-        c.send({t:'sync_db',decks:db.decks,scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[],mode:'merge',ts:Date.now()});
+        c.send({t:'sync_db',decks:db.decks,deletedDecks:db.deletedDecks||[],scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[],mode:'merge',ts:Date.now()});
         if(onStatus) onStatus('🟢 Đang tự động đồng bộ ('+sConns.filter(x=>x.open).length+' thiết bị kết nối)');
       }else{
-        c.send({t:'sync_req',decks:db.decks,scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[],mode:mergeMode||'merge'});
+        c.send({t:'sync_req',decks:db.decks,deletedDecks:db.deletedDecks||[],scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[],mode:mergeMode||'merge'});
         if(onStatus) onStatus('🟢 Đã kết nối kênh '+sCode+' — Tự động đồng bộ 2 chiều!');
       }
       if(st.view==='home') renderHome();
@@ -1159,10 +1182,12 @@ const WEB_SYNC=(()=>{
         mergeDecks(msg.decks, !sHost && mergeMode==='replace', false, msg.users, msg.rolePerms, msg);
         if(st.view==='scores') renderScoreboard();
         if(onStatus) onStatus('🟢 Đã tự động đồng bộ lúc '+lastSyncTime+' ('+db.decks.length+' bộ đề)');
-        if(sHost) sConns.forEach(o=>{if(o!==c&&o.open){try{o.send({t:'sync_db',decks:db.decks,scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[]});}catch(e){}}});
+        if(sHost) sConns.forEach(o=>{if(o!==c&&o.open){try{o.send({t:'sync_db',decks:db.decks,deletedDecks:db.deletedDecks||[],scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[]});}catch(e){}}});
+      }else if(msg.t==='cheat_alert' && msg.alert){
+        receiveAlert(msg.alert);
       }else if(msg.t==='sync_req' && Array.isArray(msg.decks)){
         if(msg.mode!=='replace') mergeDecks(msg.decks,false,true,msg.users,msg.rolePerms,msg);
-        c.send({t:'sync_db',decks:db.decks,scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[]});
+        c.send({t:'sync_db',decks:db.decks,deletedDecks:db.deletedDecks||[],scores:db.scores||[],exams:db.exams||[],deletedScores:db.deletedScores||[],deletedExams:db.deletedExams||[]});
         if(onStatus) onStatus('🟢 Đã đồng bộ 2 chiều lúc '+new Date().toLocaleTimeString('vi-VN'));
       }
     });
@@ -1216,12 +1241,12 @@ const WEB_SYNC=(()=>{
     try{
       if(typeof BroadcastChannel!=='undefined'){
         bc=new BroadcastChannel('study_builder_sync_v1');
-        bc.onmessage=e=>{if(e.data&&e.data.t==='sync_db') mergeDecks(e.data.decks,false,true);};
+        bc.onmessage=e=>{if(e.data&&e.data.t==='sync_db') mergeDecks(e.data.decks,false,true,e.data.users,e.data.rolePerms,e.data);};
       }
     }catch(e){}
     window.addEventListener('storage',e=>{
       if(e.key===STORE_KEY && e.newValue){
-        try{const p=JSON.parse(e.newValue); if(p&&Array.isArray(p.decks)) mergeDecks(p.decks,true,true);}catch(err){}
+        try{const p=JSON.parse(e.newValue); if(p&&Array.isArray(p.decks)) mergeDecks(p.decks,true,true,null,null,p);}catch(err){}
       }
     });
     if(autoCfg.enabled){
@@ -1377,7 +1402,7 @@ const WEB_SYNC=(()=>{
     if(bc){try{bc.postMessage(pkt);}catch(e){}}
     sConns.forEach(c=>{if(c.open){try{c.send(pkt);}catch(e){}}});
     if(syncMqtt&&syncMqtt.connected&&syncMqttTopic){try{syncMqtt.publish(syncMqttTopic,JSON.stringify(pkt),{qos:0});}catch(e){}}
-    sendWebhook(`🚨 [CẢNH BÁO THI] ${al.name} (${al.examTitle})\n• Sự kiện: ${al.msg}\n• Lần vi phạm: ${al.count}/3\n• Lúc: ${new Date(al.ts).toLocaleString('vi-VN')}`);
+    sendWebhook(`🚨 [CẢNH BÁO THI] ${al.name} (${al.examTitle})\n• Sự kiện: ${al.msg}\n• Lần vi phạm: ${al.count}/5\n• Lúc: ${new Date(al.ts).toLocaleString('vi-VN')}`);
   }
   function sendApproval(sc){
     if(!sc) return;
@@ -1490,7 +1515,7 @@ function renderHome(){
   app.querySelectorAll('[data-edit-deck]').forEach(b=>b.onclick=()=>openPassGate('Mở khóa Sửa bộ đề',()=>openDeckModal(getDeck(b.dataset.editDeck))));
   app.querySelectorAll('[data-del-deck]').forEach(b=>b.onclick=()=>{
     const d=getDeck(b.dataset.delDeck); if(!d) return;
-    openPassGate('Mở khóa Xóa bộ đề',()=>askConfirm('Xóa bộ đề "'+d.name+'"?','Toàn bộ '+d.questions.length+' câu hỏi trong bộ đề này sẽ bị xóa vĩnh viễn.','Xóa bộ đề',true,()=>{db.decks=db.decks.filter(x=>x.id!==d.id);save();toast('Đã xóa bộ đề');renderHome();}));
+    openPassGate('Mở khóa Xóa bộ đề',()=>askConfirm('Xóa bộ đề "'+d.name+'"?','Toàn bộ '+d.questions.length+' câu hỏi trong bộ đề này sẽ bị xóa vĩnh viễn.','Xóa bộ đề',true,()=>{db.deletedDecks=db.deletedDecks||[];if(!db.deletedDecks.includes(d.id))db.deletedDecks.push(d.id);db.decks=db.decks.filter(x=>x.id!==d.id);save();toast('Đã xóa bộ đề trên thiết bị và đồng bộ');renderHome();}));
   });
   app.querySelectorAll('[data-wrong]').forEach(b=>b.onclick=()=>{
     const d=getDeck(b.dataset.wrong); if(!d) return;
@@ -1699,7 +1724,7 @@ function stopQuizTimer(){if(quizTimer){clearInterval(quizTimer);quizTimer=null;}
 function fmtSec(sec){const s=Math.max(0,Math.floor(sec)),m=Math.floor(s/60),r=s%60;return String(m).padStart(2,'0')+':'+String(r).padStart(2,'0');}
 const ANTI_CHEAT=(()=>{
   let active=false, lastHit=0, warnOv=null, resizeTimer=null, baseArea=0, awayAt=0;
-  const MAX_WARN=3;
+  const MAX_WARN=5;
   const envTag=()=>APP_PWA.isStandalone()?'Màn hình chính (PWA)':'Trình duyệt Web';
   function hit(type,msg,countAsViolation){
     const S=st.S; if(!active||!S||S.done||st.view!=='quiz') return;
@@ -1860,14 +1885,14 @@ function recordQuizScore(S){
   S.recordedScore=rec;
   save();
   if(S.isExam && typeof WEB_SYNC!=='undefined'){
-    WEB_SYNC.sendWebhook(`📝 [NỘP BÀI THI] ${rec.name} · ${rec.examTitle}\n• Điểm: ${rec.score}/${rec.scale} (${rec.correct}/${rec.total} câu)\n• Vi phạm: ${rec.cheatCount||0}/3${rec.autoReason?' ('+rec.autoReason+')':''}\n• Trạng thái: Chờ Admin bôi xanh duyệt đỗ`);
+    WEB_SYNC.sendWebhook(`📝 [NỘP BÀI THI] ${rec.name} · ${rec.examTitle}\n• Điểm: ${rec.score}/${rec.scale} (${rec.correct}/${rec.total} câu)\n• Vi phạm: ${rec.cheatCount||0}/5${rec.autoReason?' ('+rec.autoReason+')':''}\n• Trạng thái: Chờ Admin bôi xanh duyệt đỗ`);
   }
   return rec;
 }
 function renderQuiz(){
   const S=st.S,id=S.ids[S.i],q=S.Q[id],a=S.ans[id],x=stats(S),ans=a!==undefined,last=S.i===S.ids.length-1;
   const leftSec=S.deadline?Math.max(0,Math.ceil((S.deadline-Date.now())/1000)):0;
-  let h=`<div class="q-top"><div class="row"><button class="lnk" id="ex">← Thoát</button><span class="mut sm">${esc(S.studentName||'Thí sinh')} · ${esc(S.title)}</span><span class="sp"></span>${S.isExam&&S.antiCheat?`<span class="badge" id="q-ac-badge" style="background:#fee2e2;color:#b91c1c">🛡️ Vi phạm: ${S.cheatCount||0}/3</span>`:''}${S.isExam?`<button class="btn sm" id="q-admin-answers" style="padding:5px 9px">${S.adminShowAnswers?'🔒 Ẩn đáp án':'🛡️ Admin'}</button>`:''}${S.deadline?`<span class="badge" id="q-timer" style="background:#fef3c7;color:#92400e">⏱ ${fmtSec(leftSec)}</span>`:''}<b id="q-cheat-trigger" style="cursor:pointer;user-select:none" ${S.isExam?'':'title="Chạm 3 lần để mở Cheat Code"'}>${S.i+1}<span class="mut">/${S.ids.length}</span></b><span class="sm"><span style="color:var(--ok)">✓${x.c}</span> <span style="color:var(--bad)">✗${x.w}</span>${x.s?' ⏭'+x.s:''}</span>${S.isExam?'':`<button class="btn ${st.vi?'on':''}" id="tv" style="padding:5px 11px">🌐 Dịch</button>`}<button class="lnk" id="mp">Bản đồ</button><button class="btn p" id="fin" style="padding:5px 13px">Nộp bài</button></div><div class="thin" style="margin-top:9px"><i style="width:${pct(S.i+1,S.ids.length)}%"></i></div>`;
+  let h=`<div class="q-top"><div class="row"><button class="lnk" id="ex">← Thoát</button><span class="mut sm">${esc(S.studentName||'Thí sinh')} · ${esc(S.title)}</span><span class="sp"></span>${S.isExam&&S.antiCheat?`<span class="badge" id="q-ac-badge" style="background:#fee2e2;color:#b91c1c">🛡️ Vi phạm: ${S.cheatCount||0}/5</span>`:''}${S.isExam?`<button class="btn sm" id="q-admin-answers" style="padding:5px 9px">${S.adminShowAnswers?'🔒 Ẩn đáp án':'🛡️ Admin'}</button>`:''}${S.deadline?`<span class="badge" id="q-timer" style="background:#fef3c7;color:#92400e">⏱ ${fmtSec(leftSec)}</span>`:''}<b id="q-cheat-trigger" style="cursor:pointer;user-select:none" ${S.isExam?'':'title="Chạm 3 lần để mở Cheat Code"'}>${S.i+1}<span class="mut">/${S.ids.length}</span></b><span class="sm"><span style="color:var(--ok)">✓${x.c}</span> <span style="color:var(--bad)">✗${x.w}</span>${x.s?' ⏭'+x.s:''}</span>${S.isExam?'':`<button class="btn ${st.vi?'on':''}" id="tv" style="padding:5px 11px">🌐 Dịch</button>`}<button class="lnk" id="mp">Bản đồ</button><button class="btn p" id="fin" style="padding:5px 13px">Nộp bài</button></div><div class="thin" style="margin-top:9px"><i style="width:${pct(S.i+1,S.ids.length)}%"></i></div>`;
   if(S.map) h+=`<div class="pop" id="pop">${S.ids.map((z,i)=>{const v=S.ans[z],c=v===undefined?'':v===-1?'s':v===rightIdx(S,z)?'c':'w';return `<button class="${c} ${i===S.i?'cur':''}" data-j="${i}">${i+1}</button>`;}).join('')}</div>`;
   const qDk=getDeck((S.qDeckId&&S.qDeckId[id])||S.deckId);
   h+=`</div><div class="q-main"><div class="q-left"><div class="meta">${esc(q.topic||'Chung')}${!S.isExam&&q.warn?' · <span class="w">⚠ cần lưu ý</span>':''}</div><div class="qt">${qH(q.q)}${S.isExam?'':qDcTag(q,qDk)}</div>${!S.isExam&&st.vi&&q.vi?`<div class="qv">${esc(q.vi)}</div>`:''}<div class="opts">`;
@@ -2073,7 +2098,7 @@ function runSavedExam(examId){
   o.innerHTML=`<div class="md sm-md">
     <h3>📝 ${esc(ex.title)}</h3>
     <p class="mut sm" style="margin-bottom:8px">Số câu: ${ex.limit||'Tất cả'} · Thời gian: ${ex.timeMin?ex.timeMin+' phút':'Không giới hạn'} · Thang điểm: ${ex.scale||10}</p>
-    <div class="blk" style="margin-bottom:10px;background:#fef2f2;border-color:#fecaca;color:#991b1b;font-size:.82rem">${ex.antiCheat!==false?'🛡️ <b>Thi nghiêm túc:</b> Không dịch, không gợi ý, không chuyển tab/copy (vi phạm 3 lần tự thu bài). ':''}Mỗi họ tên chỉ được làm <b>1 lần duy nhất</b>.</div>
+    <div class="blk" style="margin-bottom:10px;background:#fef2f2;border-color:#fecaca;color:#991b1b;font-size:.82rem">${ex.antiCheat!==false?'🛡️ <b>Thi nghiêm túc:</b> Không dịch, không gợi ý, không chuyển tab/copy (vi phạm 5 lần tự thu bài). ':''}Mỗi họ tên chỉ được làm <b>1 lần duy nhất</b>.</div>
     <div class="fld"><label>Nhập họ tên thí sinh để vào thi *</label><input class="inp" id="re-name" placeholder="Bắt buộc nhập họ tên..." value=""></div>
     <div id="re-err" style="color:var(--bad);font-size:.82rem;min-height:18px;margin-bottom:6px"></div>
     <div class="row"><span class="sp"></span><button type="button" class="btn" id="re-no">Hủy</button><button type="button" class="btn p" id="re-go">▶ Bắt đầu thi</button></div>
@@ -2218,7 +2243,7 @@ function renderScoreboard(){
     <div style="display:grid;gap:8px">
       ${alerts.length?alerts.map(al=>`<div class="card" style="padding:12px 14px;border-left:4px solid var(--bad)"><div class="row" style="gap:10px">
         <div style="flex:1">
-          <div style="font-weight:700">🚨 ${esc(al.name||'Thí sinh')} <span class="badge" style="background:#fee2e2;color:#b91c1c;margin-left:6px">Lần ${al.count||1}/3</span></div>
+          <div style="font-weight:700">🚨 ${esc(al.name||'Thí sinh')} <span class="badge" style="background:#fee2e2;color:#b91c1c;margin-left:6px">Lần ${al.count||1}/5</span></div>
           <div class="sm" style="margin-top:3px">${esc(al.msg)} · Đề: <b>${esc(al.examTitle||'')}</b></div>
           <div class="mut sm" style="margin-top:2px">${new Date(al.ts||Date.now()).toLocaleString('vi-VN')}</div>
         </div>
