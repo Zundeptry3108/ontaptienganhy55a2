@@ -1867,12 +1867,12 @@ function recordQuizScore(S){
 function renderQuiz(){
   const S=st.S,id=S.ids[S.i],q=S.Q[id],a=S.ans[id],x=stats(S),ans=a!==undefined,last=S.i===S.ids.length-1;
   const leftSec=S.deadline?Math.max(0,Math.ceil((S.deadline-Date.now())/1000)):0;
-  let h=`<div class="q-top"><div class="row"><button class="lnk" id="ex">← Thoát</button><span class="mut sm">${esc(S.studentName||'Thí sinh')} · ${esc(S.title)}</span><span class="sp"></span>${S.isExam&&S.antiCheat?`<span class="badge" id="q-ac-badge" style="background:#fee2e2;color:#b91c1c">🛡️ Vi phạm: ${S.cheatCount||0}/3</span>`:''}${S.deadline?`<span class="badge" id="q-timer" style="background:#fef3c7;color:#92400e">⏱ ${fmtSec(leftSec)}</span>`:''}<b id="q-cheat-trigger" style="cursor:pointer;user-select:none" ${S.isExam?'':'title="Chạm 3 lần để mở Cheat Code"'}>${S.i+1}<span class="mut">/${S.ids.length}</span></b><span class="sm"><span style="color:var(--ok)">✓${x.c}</span> <span style="color:var(--bad)">✗${x.w}</span>${x.s?' ⏭'+x.s:''}</span>${S.isExam?'':`<button class="btn ${st.vi?'on':''}" id="tv" style="padding:5px 11px">🌐 Dịch</button>`}<button class="lnk" id="mp">Bản đồ</button><button class="btn p" id="fin" style="padding:5px 13px">Nộp bài</button></div><div class="thin" style="margin-top:9px"><i style="width:${pct(S.i+1,S.ids.length)}%"></i></div>`;
+  let h=`<div class="q-top"><div class="row"><button class="lnk" id="ex">← Thoát</button><span class="mut sm">${esc(S.studentName||'Thí sinh')} · ${esc(S.title)}</span><span class="sp"></span>${S.isExam&&S.antiCheat?`<span class="badge" id="q-ac-badge" style="background:#fee2e2;color:#b91c1c">🛡️ Vi phạm: ${S.cheatCount||0}/3</span>`:''}${S.isExam?`<button class="btn sm" id="q-admin-answers" style="padding:5px 9px">${S.adminShowAnswers?'🔒 Ẩn đáp án':'🛡️ Admin'}</button>`:''}${S.deadline?`<span class="badge" id="q-timer" style="background:#fef3c7;color:#92400e">⏱ ${fmtSec(leftSec)}</span>`:''}<b id="q-cheat-trigger" style="cursor:pointer;user-select:none" ${S.isExam?'':'title="Chạm 3 lần để mở Cheat Code"'}>${S.i+1}<span class="mut">/${S.ids.length}</span></b><span class="sm"><span style="color:var(--ok)">✓${x.c}</span> <span style="color:var(--bad)">✗${x.w}</span>${x.s?' ⏭'+x.s:''}</span>${S.isExam?'':`<button class="btn ${st.vi?'on':''}" id="tv" style="padding:5px 11px">🌐 Dịch</button>`}<button class="lnk" id="mp">Bản đồ</button><button class="btn p" id="fin" style="padding:5px 13px">Nộp bài</button></div><div class="thin" style="margin-top:9px"><i style="width:${pct(S.i+1,S.ids.length)}%"></i></div>`;
   if(S.map) h+=`<div class="pop" id="pop">${S.ids.map((z,i)=>{const v=S.ans[z],c=v===undefined?'':v===-1?'s':v===rightIdx(S,z)?'c':'w';return `<button class="${c} ${i===S.i?'cur':''}" data-j="${i}">${i+1}</button>`;}).join('')}</div>`;
   const qDk=getDeck((S.qDeckId&&S.qDeckId[id])||S.deckId);
   h+=`</div><div class="q-main"><div class="q-left"><div class="meta">${esc(q.topic||'Chung')}${!S.isExam&&q.warn?' · <span class="w">⚠ cần lưu ý</span>':''}</div><div class="qt">${qH(q.q)}${S.isExam?'':qDcTag(q,qDk)}</div>${!S.isExam&&st.vi&&q.vi?`<div class="qv">${esc(q.vi)}</div>`:''}<div class="opts">`;
   const ra=rightIdx(S,id);
-  S.perm[id].forEach((oi,p)=>{let c='',mk='';if(ans){if(oi===ra){c='r';mk='✓';}else if(a===oi){c='x';mk='✗';}}else if(S.hint&&oi===q.a){c='hint-ok';mk='★';}h+=`<button class="o ${c}" data-o="${oi}" ${ans?'disabled':''}><span class="l">${LET[p]}</span><span class="t">${esc(q.o[oi])}</span><b>${mk}</b></button>`;});
+  S.perm[id].forEach((oi,p)=>{let c='',mk='';if(ans){if(oi===ra){c='r';mk='✓';}else if(a===oi){c='x';mk='✗';}}else if((S.hint&&oi===q.a)||(S.isExam&&S.adminShowAnswers&&oi===ra)){c='hint-ok';mk='★';}h+=`<button class="o ${c}" data-o="${oi}" ${ans?'disabled':''}><span class="l">${LET[p]}</span><span class="t">${esc(q.o[oi])}</span><b>${mk}</b></button>`;});
   h+=`</div></div><div class="q-right">${ans?renderFeedback(q,a,S):'<div class="empty">Chọn một đáp án để xem<br>kết quả và giải thích chi tiết</div>'}</div></div><div class="q-nav"><button class="btn" id="pv" ${S.i?'':'disabled'}>‹ Trước</button><span class="sp"></span><span class="mut sm">A–D / 1–4 chọn · ←→ chuyển câu</span><span class="sp"></span>${ans?'':'<button class="btn" id="sk">Bỏ qua</button>'}<button class="btn p" id="nx">${last?'Xem kết quả':'Tiếp ›'}</button></div>`;
   app.innerHTML=h;
   app.querySelectorAll('.o').forEach(b=>b.onclick=()=>answer(+b.dataset.o));
@@ -1882,6 +1882,11 @@ function renderQuiz(){
   app.querySelectorAll('#pop button').forEach(b=>b.onclick=()=>{S.i=+b.dataset.j;S.map=false;renderQuiz();});
   $('#ex').onclick=()=>{if(Object.keys(S.ans).length)askConfirm('Thoát lượt làm bài?','Tiến độ lượt này chưa nộp sẽ không được lưu lại.','Thoát',false,()=>{stopQuizTimer();renderHome();});else{stopQuizTimer();renderHome();}};
   $('#fin').onclick=finishQuiz;
+  const adminAnsBtn=$('#q-admin-answers');
+  if(adminAnsBtn) adminAnsBtn.onclick=()=>{
+    if(S.adminShowAnswers){S.adminShowAnswers=false;renderQuiz();return;}
+    openPassGate('Mở đáp án trong lúc thi (Admin)',()=>{S.adminShowAnswers=true;renderQuiz();});
+  };
   {let qTaps=0,qTimer=null;const qt=$('#q-cheat-trigger');if(qt&&!S.isExam)qt.onclick=()=>{qTaps++;clearTimeout(qTimer);qTimer=setTimeout(()=>qTaps=0,1100);if(qTaps>=3){qTaps=0;openQuizCheat();}};}
 }
 function renderFeedback(q,a,S){
