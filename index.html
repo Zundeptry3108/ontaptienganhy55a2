@@ -1149,7 +1149,7 @@ function parseBulk(text,defaultTopic){
     const lines=bl.split('\n').map(l=>l.trim()).filter(Boolean); if(lines.length<3)return;
     let qLines=[], opts=[], ans=-1, vi='', ex='', tp=defaultTopic||'Chung';
     lines.forEach(line=>{
-      const mOpt=line.match(/^(\*?)\s*([A-Da-d])[\.\)\:]\s*(.+)$/);
+      const mOpt=line.match(/^(\*?)\s*([A-Da-d])[\.\)\:]\s*(.+)$/) || ((qLines.length||/^\*/.test(line)) ? line.match(/^(\*?)\s*([A-D])\s+(.+)$/) : null);
       if(mOpt){if(mOpt[1]==='*')ans=opts.length;opts.push(mOpt[3].trim());}
       else if(/^giải\s*thích\s*[:\-]/i.test(line)) ex=line.replace(/^giải\s*thích\s*[:\-]\s*/i,'').trim();
       else if(/^(dịch|gợi\s*ý)\s*[:\-]/i.test(line)) vi=line.replace(/^(dịch|gợi\s*ý)\s*[:\-]\s*/i,'').trim();
